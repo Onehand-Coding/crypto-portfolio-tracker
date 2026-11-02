@@ -10,11 +10,14 @@ from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException
 
-from api.analysis_runner import get_analysis_runner
+from api.analysis_runner import _live_backtest_defaults, get_analysis_runner
 from api.cache import MetricsCache, analysis_cache_path, cache_path_for
+from api.config_store import save_config_preserving_secrets
 from api.deps import get_read_context
 from api.routes.common import num, opt, staleness_for
 from api.schemas.screens import (
+    BacktestDefaultsRequest,
+    BacktestDefaultsResponse,
     CompletionResponse,
     CompletionRow,
     DcaAllocation,
@@ -78,9 +81,7 @@ def _pick(row: dict, *names):
 
 
 @router.post("/{kind}/run")
-async def run_analysis(
-    kind: str, params: Optional[dict] = Body(default=None)
-) -> dict:
+async def run_analysis(kind: str, params: Optional[dict] = Body(default=None)) -> dict:
     # Optional body: the analysis screens POST with nothing, and only the
     # backtest sends configuration. An absent body must stay a valid run, not a
     # 422, so params defaults to None and each adapter supplies its own defaults.
@@ -109,22 +110,32 @@ def rebalance(ctx=Depends(get_read_context)) -> RebalanceResponse:
                 # The first alias in each list is the name the core actually
                 # emits today, read off a real run rather than guessed at.
                 symbol=str(_pick(row, "Symbol", "asset") or "?"),
-                action=(str(_pick(row, "Signal", "action", "suggestion"))
-                        if _pick(row, "Signal", "action", "suggestion") else None),
-                current_value_usd=opt(_pick(row, "Current Value (USD)",
-                                            "current_value_usd", "value_usd")),
-                current_allocation_pct=opt(_pick(row, "Current %",
-                                                 "current_allocation_pct", "current_pct")),
-                target_allocation_pct=opt(_pick(row, "Target %",
-                                                "target_allocation_pct", "target_pct")),
+                action=(
+                    str(_pick(row, "Signal", "action", "suggestion"))
+                    if _pick(row, "Signal", "action", "suggestion")
+                    else None
+                ),
+                current_value_usd=opt(
+                    _pick(row, "Current Value (USD)", "current_value_usd", "value_usd")
+                ),
+                current_allocation_pct=opt(
+                    _pick(row, "Current %", "current_allocation_pct", "current_pct")
+                ),
+                target_allocation_pct=opt(
+                    _pick(row, "Target %", "target_allocation_pct", "target_pct")
+                ),
                 drift_pct=opt(_pick(row, "Drift (pts)", "drift_pct", "drift")),
-                action_amount_usd=opt(_pick(row, "action_usd_value",
-                                            "action_amount_usd", "amount_usd")),
-                action_quantity=opt(_pick(row, "action_coin_quantity",
-                                          "action_quantity", "quantity")),
-                reason=(str(_pick(row, "Suggested Action Detail", "reason", "reasoning"))
-                        if _pick(row, "Suggested Action Detail", "reason", "reasoning")
-                        else None),
+                action_amount_usd=opt(
+                    _pick(row, "action_usd_value", "action_amount_usd", "amount_usd")
+                ),
+                action_quantity=opt(
+                    _pick(row, "action_coin_quantity", "action_quantity", "quantity")
+                ),
+                reason=(
+                    str(_pick(row, "Suggested Action Detail", "reason", "reasoning"))
+                    if _pick(row, "Suggested Action Detail", "reason", "reasoning")
+                    else None
+                ),
                 raw={str(k): v for k, v in row.items()},
             )
         )
@@ -185,7 +196,9 @@ def dca(ctx=Depends(get_read_context)) -> DcaResponse:
         is_running=runner.is_running("dca"),
         error=runner.last_error("dca"),
         staleness=staleness_for(cache),
-        available_usdt=opt(available.get("total") if isinstance(available, dict) else None),
+        available_usdt=opt(
+            available.get("total") if isinstance(available, dict) else None
+        ),
         spot_usdt=opt(available.get("spot") if isinstance(available, dict) else None),
         earn_usdt=opt(available.get("earn") if isinstance(available, dict) else None),
         minimum_trade_usd=num(portfolio.get("minimum_trade_usd"), 5.0),
@@ -193,7 +206,9 @@ def dca(ctx=Depends(get_read_context)) -> DcaResponse:
 
 
 @router.post("/dca/preview", response_model=DcaPreviewResponse)
-def dca_preview(request: DcaPreviewRequest, ctx=Depends(get_read_context)) -> DcaPreviewResponse:
+def dca_preview(
+    request: DcaPreviewRequest, ctx=Depends(get_read_context)
+) -> DcaPreviewResponse:
     """Allocation preview only. This never places an order.
 
     Runs offline against the cached holdings and the configured target weights,
@@ -205,19 +220,33 @@ def dca_preview(request: DcaPreviewRequest, ctx=Depends(get_read_context)) -> Dc
     target = config.get("target_allocation", {}) or {}
 
     if request.amount_usd <= 0:
-        return DcaPreviewResponse(strategy=request.strategy, amount_usd=request.amount_usd,
-                                  valid=False, message="Amount must be greater than zero.")
+        return DcaPreviewResponse(
+            strategy=request.strategy,
+            amount_usd=request.amount_usd,
+            valid=False,
+            message="Amount must be greater than zero.",
+        )
     if request.amount_usd < minimum:
         return DcaPreviewResponse(
-            strategy=request.strategy, amount_usd=request.amount_usd, valid=False,
-            message=f"Amount is below the ${minimum:,.2f} minimum trade size.")
+            strategy=request.strategy,
+            amount_usd=request.amount_usd,
+            valid=False,
+            message=f"Amount is below the ${minimum:,.2f} minimum trade size.",
+        )
     if not target:
-        return DcaPreviewResponse(strategy=request.strategy, amount_usd=request.amount_usd,
-                                  valid=False, message="No target allocation configured.")
+        return DcaPreviewResponse(
+            strategy=request.strategy,
+            amount_usd=request.amount_usd,
+            valid=False,
+            message="No target allocation configured.",
+        )
 
     metrics = MetricsCache(cache_path_for(ctx.config_manager)).read() or {}
-    holdings = {str(r.get("symbol")).upper(): r
-                for r in (metrics.get("holdings_df") or []) if isinstance(r, dict)}
+    holdings = {
+        str(r.get("symbol")).upper(): r
+        for r in (metrics.get("holdings_df") or [])
+        if isinstance(r, dict)
+    }
     core_value = sum(num(holdings.get(s, {}).get("value_usd")) for s in target)
 
     allocations: list[DcaAllocation] = []
@@ -227,50 +256,83 @@ def dca_preview(request: DcaPreviewRequest, ctx=Depends(get_read_context)) -> Dc
         total = sum(basis.values())
         if total <= 0:
             return DcaPreviewResponse(
-                strategy=request.strategy, amount_usd=request.amount_usd, valid=False,
+                strategy=request.strategy,
+                amount_usd=request.amount_usd,
+                valid=False,
                 message="Proportional DCA needs existing core holdings to scale from. "
-                        "Use target-weight instead.")
+                "Use target-weight instead.",
+            )
         for symbol in target:
             share = basis[symbol] / total
-            allocations.append(_allocation(symbol, request.amount_usd * share,
-                                           holdings, target, core_value, request.amount_usd))
+            allocations.append(
+                _allocation(
+                    symbol,
+                    request.amount_usd * share,
+                    holdings,
+                    target,
+                    core_value,
+                    request.amount_usd,
+                )
+            )
     else:
         # Target weight: buy the assets furthest below their target first.
         after_total = core_value + request.amount_usd
         deficits = {}
         for symbol, weight in target.items():
             desired = after_total * float(weight)
-            deficits[symbol] = max(0.0, desired - num(holdings.get(symbol, {}).get("value_usd")))
+            deficits[symbol] = max(
+                0.0, desired - num(holdings.get(symbol, {}).get("value_usd"))
+            )
         total_deficit = sum(deficits.values())
         if total_deficit <= 0:
             return DcaPreviewResponse(
-                strategy=request.strategy, amount_usd=request.amount_usd, valid=False,
-                message="Every core asset is already at or above its target weight.")
+                strategy=request.strategy,
+                amount_usd=request.amount_usd,
+                valid=False,
+                message="Every core asset is already at or above its target weight.",
+            )
         for symbol, deficit in deficits.items():
             if deficit <= 0:
                 continue
-            allocations.append(_allocation(symbol,
-                                           request.amount_usd * (deficit / total_deficit),
-                                           holdings, target, core_value, request.amount_usd))
+            allocations.append(
+                _allocation(
+                    symbol,
+                    request.amount_usd * (deficit / total_deficit),
+                    holdings,
+                    target,
+                    core_value,
+                    request.amount_usd,
+                )
+            )
 
     allocations.sort(key=lambda a: a.amount_usd, reverse=True)
-    return DcaPreviewResponse(strategy=request.strategy, amount_usd=request.amount_usd,
-                              valid=True, allocations=allocations)
+    return DcaPreviewResponse(
+        strategy=request.strategy,
+        amount_usd=request.amount_usd,
+        valid=True,
+        allocations=allocations,
+    )
 
 
-def _allocation(symbol, amount, holdings, target, core_value, total_amount) -> DcaAllocation:
+def _allocation(
+    symbol, amount, holdings, target, core_value, total_amount
+) -> DcaAllocation:
     price = opt(holdings.get(symbol, {}).get("current_price"))
     value = num(holdings.get(symbol, {}).get("value_usd"))
     after = core_value + total_amount
-    return DcaAllocation(
-        symbol=symbol,
-        amount_usd=round(amount, 2),
-        # None, not zero, when the price is unknown: a quantity of 0 would read
-        # as "buys nothing".
-        quantity=(amount / price if price else None),
-        current_allocation_pct=(value / core_value * 100.0) if core_value else None,
-        target_allocation_pct=float(target[symbol]) * 100.0,
-    ) if after else DcaAllocation(symbol=symbol, amount_usd=round(amount, 2))
+    return (
+        DcaAllocation(
+            symbol=symbol,
+            amount_usd=round(amount, 2),
+            # None, not zero, when the price is unknown: a quantity of 0 would read
+            # as "buys nothing".
+            quantity=(amount / price if price else None),
+            current_allocation_pct=(value / core_value * 100.0) if core_value else None,
+            target_allocation_pct=float(target[symbol]) * 100.0,
+        )
+        if after
+        else DcaAllocation(symbol=symbol, amount_usd=round(amount, 2))
+    )
 
 
 @router.get("/completion", response_model=CompletionResponse)
@@ -284,11 +346,16 @@ def completion(ctx=Depends(get_read_context)) -> CompletionResponse:
     config = ctx.config_manager.config
     target = config.get("target_allocation", {}) or {}
     if not target:
-        return CompletionResponse(valid=False, message="No target allocation configured.")
+        return CompletionResponse(
+            valid=False, message="No target allocation configured."
+        )
 
     metrics = MetricsCache(cache_path_for(ctx.config_manager)).read() or {}
-    holdings = {str(r.get("symbol")).upper(): r
-                for r in (metrics.get("holdings_df") or []) if isinstance(r, dict)}
+    holdings = {
+        str(r.get("symbol")).upper(): r
+        for r in (metrics.get("holdings_df") or [])
+        if isinstance(r, dict)
+    }
 
     values: dict[str, float] = {}
     unknown: set[str] = set()
@@ -307,12 +374,14 @@ def completion(ctx=Depends(get_read_context)) -> CompletionResponse:
             values[symbol] = current
 
     anchors = {
-        s: values[s] / float(w) for s, w in target.items()
+        s: values[s] / float(w)
+        for s, w in target.items()
         if s not in unknown and values[s] > 0 and float(w) > 0
     }
     if not anchors:
         return CompletionResponse(
-            valid=False, message="No holdings to anchor from yet.")
+            valid=False, message="No holdings to anchor from yet."
+        )
     total = max(anchors.values())
     anchor = max(anchors, key=lambda s: anchors[s])
 
@@ -322,19 +391,25 @@ def completion(ctx=Depends(get_read_context)) -> CompletionResponse:
         goal = total * float(weight)
         need = max(0.0, goal - values[symbol])
         additional += need
-        rows.append(CompletionRow(
-            symbol=symbol,
-            target_allocation_pct=float(weight) * 100.0,
-            target_value_usd=round(goal, 2),
-            current_value_usd=(None if symbol in unknown
-                               else round(values[symbol], 2)),
-            need_usd=round(need, 2),
-        ))
+        rows.append(
+            CompletionRow(
+                symbol=symbol,
+                target_allocation_pct=float(weight) * 100.0,
+                target_value_usd=round(goal, 2),
+                current_value_usd=(
+                    None if symbol in unknown else round(values[symbol], 2)
+                ),
+                need_usd=round(need, 2),
+            )
+        )
     rows.sort(key=lambda r: r.need_usd, reverse=True)
     return CompletionResponse(
-        valid=True, anchor_symbol=anchor,
+        valid=True,
+        anchor_symbol=anchor,
         implied_total_usd=round(total, 2),
-        additional_total_usd=round(additional, 2), rows=rows)
+        additional_total_usd=round(additional, 2),
+        rows=rows,
+    )
 
 
 @router.get("/technical", response_model=TechnicalResponse)
@@ -367,11 +442,15 @@ def technical(ctx=Depends(get_read_context)) -> TechnicalResponse:
                     sma_long=opt(analysis.get("sma_long")),
                     # The core names these *_level; reading the bare names
                     # returned None for every row while the response stayed 200.
-                    support=opt(analysis.get("support_level") or analysis.get("support")),
+                    support=opt(
+                        analysis.get("support_level") or analysis.get("support")
+                    ),
                     resistance=opt(
                         analysis.get("resistance_level") or analysis.get("resistance")
                     ),
-                    conditions=[str(c) for c in (analysis.get("active_conditions") or [])],
+                    conditions=[
+                        str(c) for c in (analysis.get("active_conditions") or [])
+                    ],
                 )
             )
         timeframes[str(timeframe)] = rows
@@ -395,12 +474,14 @@ def technical(ctx=Depends(get_read_context)) -> TechnicalResponse:
 def _indicators_cache(ctx, symbol: str, timeframe: str) -> MetricsCache:
     suffix = "testnet" if ctx.config_manager.is_testnet_mode else "live"
     return MetricsCache(
-        Path("data") / "api_cache" / f"indicators_{symbol}_{timeframe}_{suffix}.json")
+        Path("data") / "api_cache" / f"indicators_{symbol}_{timeframe}_{suffix}.json"
+    )
 
 
 @router.get("/indicators", response_model=IndicatorsResponse)
-def indicators(symbol: str, timeframe: str = "swing",
-               ctx=Depends(get_read_context)) -> IndicatorsResponse:
+def indicators(
+    symbol: str, timeframe: str = "swing", ctx=Depends(get_read_context)
+) -> IndicatorsResponse:
     """Cached per-coin indicator history. Run it first via
     POST /api/strategy/indicators/run {symbol, timeframe} (live fetch)."""
     clean_symbol = symbol.strip().upper()
@@ -412,9 +493,11 @@ def indicators(symbol: str, timeframe: str = "swing",
         is_running=runner.is_running("indicators"),
         error=runner.last_error("indicators"),
         staleness=staleness_for(cache),
-        symbol=clean_symbol, timeframe=timeframe,
-        points=[IndicatorPoint(**p) for p in cached.get("points", [])
-                if isinstance(p, dict)],
+        symbol=clean_symbol,
+        timeframe=timeframe,
+        points=[
+            IndicatorPoint(**p) for p in cached.get("points", []) if isinstance(p, dict)
+        ],
     )
 
 
@@ -439,4 +522,111 @@ def backtest(ctx=Depends(get_read_context)) -> dict:
         "trade_log": cached.get("trade_log"),
         "value_history": cached.get("value_history"),
         "config": cached.get("config"),
+        # The live values the advanced form must open on. Without these the
+        # form shows hardcoded defaults and touching one field would overwrite
+        # every saved threshold with those defaults.
+        "defaults": _live_backtest_defaults(ctx.config_manager.config),
     }
+
+
+# The backtest adapter accepts exactly these frequencies. Saving anything else
+# would write a cadence the live engine does not understand.
+_SAVE_FREQUENCIES = ("weekly", "monthly", "quarterly")
+
+
+@router.post("/backtest/save-default", response_model=BacktestDefaultsResponse)
+def save_backtest_defaults(
+    payload: BacktestDefaultsRequest, ctx=Depends(get_read_context)
+) -> BacktestDefaultsResponse:
+    """Persist a backtest's allocation and rebalance parameters as defaults.
+
+    Mirrors Streamlit's "Save as Default": target allocation (only when the
+    run overrode it), the rebalance_technical thresholds and multipliers, and
+    the rebalance frequency. The backtest window and starting capital are
+    run-specific, so they are deliberately not saved.
+
+    Existing keys under rebalance_technical are preserved: the config may
+    carry support/resistance settings this endpoint does not model, and a save
+    must not erase them.
+    """
+    frequency = payload.frequency.strip().lower()
+    if frequency not in _SAVE_FREQUENCIES:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "frequency must be one of "
+                f"{', '.join(_SAVE_FREQUENCIES)} (got {payload.frequency!r})."
+            ),
+        )
+
+    allocation: Optional[dict[str, float]] = None
+    if payload.allocation is not None:
+        cleaned: dict[str, float] = {}
+        for symbol, weight in payload.allocation.items():
+            name = str(symbol).strip().upper()
+            if not name:
+                raise HTTPException(
+                    status_code=422, detail="An asset symbol was blank."
+                )
+            try:
+                value = float(weight)
+            except (TypeError, ValueError):
+                raise HTTPException(
+                    status_code=422, detail=f"Weight for {name} is not a number."
+                )
+            if not 0 <= value <= 1.0001:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Weight for {name} must be between 0 and 1 (got {value}).",
+                )
+            cleaned[name] = value
+        total = sum(cleaned.values())
+        if abs(total - 1.0) >= 0.001:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Weights must sum to 1.0 (got {total:.4f}).",
+            )
+        allocation = cleaned
+
+    cm = ctx.config_manager
+    config = cm.config
+    if allocation is not None:
+        config["target_allocation"] = allocation
+
+    rebalance = dict(config.get("rebalance_technical") or {})
+    rules = dict(rebalance.get("market_regime_rules") or {})
+    rules["suppress_buys_in_bear"] = bool(payload.suppress_bear)
+    rebalance["market_regime_rules"] = rules
+
+    majors = dict(rebalance.get("majors") or {})
+    majors.update(
+        {
+            "allocation_drift_threshold_pct": payload.majors_drift,
+            "sell_percentage_multiplier": payload.majors_sell,
+            "buy_amount_multiplier": payload.majors_buy,
+        }
+    )
+    rebalance["majors"] = majors
+
+    alts = dict(rebalance.get("alts") or {})
+    alts.update(
+        {
+            "allocation_drift_threshold_pct": payload.alts_drift,
+            "sell_percentage_multiplier": payload.alts_sell,
+            "buy_amount_multiplier": payload.alts_buy,
+        }
+    )
+    rebalance["alts"] = alts
+    config["rebalance_technical"] = rebalance
+
+    automation = config.setdefault("automation", {})
+    automation.setdefault("rebalancing", {})["frequency"] = frequency
+
+    save_config_preserving_secrets(cm)
+
+    return BacktestDefaultsResponse(
+        saved=True,
+        target_allocation=dict(config.get("target_allocation") or {}),
+        rebalance_technical=rebalance,
+        frequency=frequency,
+    )

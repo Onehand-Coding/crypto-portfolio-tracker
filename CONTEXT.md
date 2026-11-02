@@ -336,6 +336,14 @@ the deprecated Simple Earn rewards endpoint is deliberately non-blocking.
   remains runnable as a fallback but is frozen: breakage fixes only, no new
   features, no removal (decision in §8). The React UI (`uv run python run_ui.py`)
   is where all new work lands.
+- **Backtest defaults are owned by the React screen.** `POST
+  /api/strategy/backtest/save-default` persists the run's target allocation
+  (only when it overrode the live one), the `rebalance_technical` thresholds
+  and multipliers, and `automation.rebalancing.frequency`. The backtest window
+  and starting capital stay run-specific. `GET /api/strategy/backtest` returns
+  `defaults` so the advanced form opens on the live values instead of hardcoded
+  ones. `api/config_store.py` owns the secret-preserving config save shared by
+  the write routes.
 - `total_value_usd` comes from the core and omits holdings whose price could not
   be fetched. The API surfaces `unpriced_count` so the UI can caveat the figure;
   correcting the total itself would require changing the core.

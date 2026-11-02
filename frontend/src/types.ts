@@ -203,6 +203,34 @@ export interface BacktestConfig {
   initial_capital: number;
   period: string;
   frequency: string;
+  // Optional because a cache written by an older build may not carry the
+  // values the save-default endpoint needs.
+  custom_allocation?: Record<string, number> | null;
+  majors_drift?: number;
+  alts_drift?: number;
+  majors_sell?: number;
+  majors_buy?: number;
+  alts_sell?: number;
+  alts_buy?: number;
+  suppress_bear?: boolean;
+}
+
+export interface BacktestDefaults {
+  majors_drift: number;
+  alts_drift: number;
+  majors_sell: number;
+  majors_buy: number;
+  alts_sell: number;
+  alts_buy: number;
+  suppress_bear: boolean;
+}
+
+export interface BacktestDefaultsResponse {
+  saved: boolean;
+  target_allocation: Record<string, number>;
+  rebalance_technical: Record<string, unknown>;
+  frequency: string;
+  message?: string | null;
 }
 
 export interface BacktestPoint {
@@ -215,6 +243,7 @@ export interface BacktestResponse extends AnalysisState {
   trade_log: string[] | null;
   value_history: BacktestPoint[] | null;
   config: BacktestConfig | null;
+  defaults: BacktestDefaults;
 }
 
 export interface RebalanceSuggestion {

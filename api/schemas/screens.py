@@ -37,7 +37,9 @@ class AssetTransaction(BaseModel):
 
 class AssetDetailResponse(BaseModel):
     symbol: str
-    found: bool = Field(description="False when the symbol is not held and has no history")
+    found: bool = Field(
+        description="False when the symbol is not held and has no history"
+    )
     total_quantity: Optional[float] = None
     current_price: Optional[float] = None
     value_usd: Optional[float] = None
@@ -137,8 +139,9 @@ class AnalysisState(BaseModel):
     has_data: bool
     is_running: bool
     error: Optional[str] = Field(
-        None, description="Last failure. Present means the figures shown are the "
-                          "previous run's, not this one's."
+        None,
+        description="Last failure. Present means the figures shown are the "
+        "previous run's, not this one's.",
     )
     staleness: Staleness
 
@@ -156,12 +159,42 @@ class RebalanceSuggestion(BaseModel):
     raw: dict[str, Any] = Field(
         default_factory=dict,
         description="Every column the core returned, so a field this schema does "
-                    "not model yet is visible rather than silently dropped.",
+        "not model yet is visible rather than silently dropped.",
     )
 
 
 class RebalanceResponse(AnalysisState):
     suggestions: list[RebalanceSuggestion] = []
+
+
+class BacktestDefaultsRequest(BaseModel):
+    """Values from a finished backtest that should become the live defaults.
+
+    The backtest window and starting capital are deliberately absent: they are
+    run-specific, while the allocation, thresholds and frequency affect live
+    rebalancing.
+    """
+
+    allocation: Optional[dict[str, float]] = Field(
+        default=None,
+        description="Target allocation as fractions. Omit to keep the current one.",
+    )
+    frequency: str
+    majors_drift: float = Field(ge=1.0, le=20.0)
+    alts_drift: float = Field(ge=1.0, le=20.0)
+    majors_sell: float = Field(ge=0.1, le=2.0)
+    majors_buy: float = Field(ge=0.1, le=2.0)
+    alts_sell: float = Field(ge=0.1, le=2.0)
+    alts_buy: float = Field(ge=0.1, le=2.0)
+    suppress_bear: bool
+
+
+class BacktestDefaultsResponse(BaseModel):
+    saved: bool
+    target_allocation: dict[str, float]
+    rebalance_technical: dict[str, Any]
+    frequency: str
+    message: Optional[str] = None
 
 
 class ProfitOpportunityOut(BaseModel):
@@ -200,7 +233,9 @@ class DcaResponse(AnalysisState):
 
 class DcaPreviewRequest(BaseModel):
     amount_usd: float
-    strategy: str = Field("target_weight", description="'proportional' or 'target_weight'")
+    strategy: str = Field(
+        "target_weight", description="'proportional' or 'target_weight'"
+    )
 
 
 class DcaPreviewResponse(BaseModel):
@@ -328,11 +363,20 @@ class TrendAnalyzerSettings(BaseModel):
 # timeframe fallback windows (10/30 when a timeframe block is absent).
 FREQUENCIES = ("daily", "weekly", "biweekly", "monthly", "quarterly")
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
-LOOKBACK_KEYS = ("trades", "deposits", "withdrawals", "p2p_buys",
-                 "internal_transfers", "spot_futures_transfers",
-                 "spot_convert_history", "simple_earn_rewards",
-                 "simple_earn_subscriptions", "simple_earn_redemptions",
-                 "dividend_history", "staking_history")
+LOOKBACK_KEYS = (
+    "trades",
+    "deposits",
+    "withdrawals",
+    "p2p_buys",
+    "internal_transfers",
+    "spot_futures_transfers",
+    "spot_convert_history",
+    "simple_earn_rewards",
+    "simple_earn_subscriptions",
+    "simple_earn_redemptions",
+    "dividend_history",
+    "staking_history",
+)
 
 
 class AutomationSettings(BaseModel):
@@ -418,12 +462,12 @@ class TrackedCandidatesResponse(BaseModel):
     symbols: list[str] = Field(
         default_factory=list,
         description="Every symbol the track list could name: stored list, "
-                    "targets, stables, and both metrics caches, sorted.",
+        "targets, stables, and both metrics caches, sorted.",
     )
     core: list[str] = Field(
         default_factory=list,
         description="The automatic set (target allocation): what an empty "
-                    "list means on testnet.",
+        "list means on testnet.",
     )
     stored: list[str] = Field(
         default_factory=list,
@@ -432,14 +476,15 @@ class TrackedCandidatesResponse(BaseModel):
     warnings: list[str] = Field(
         default_factory=list,
         description="Targets missing coverage elsewhere: not tracked (never "
-                    "priced, hidden from reads) or without a trend ticker "
-                    "(skipped in Rebalancing suggestions).",
+        "priced, hidden from reads) or without a trend ticker "
+        "(skipped in Rebalancing suggestions).",
     )
 
 
 class GenerateExportRequest(BaseModel):
     data_type: str  # transactions | holdings
     format: str  # csv | excel
+
 
 class GenerateExportResponse(BaseModel):
     name: str

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
@@ -9,7 +9,9 @@ import { StalenessNote } from '../components/StalenessNote';
 import { useApi, usePollWhile } from '../lib/useApi';
 import { apiPost } from '../lib/api';
 import { formatPercent, formatUsd } from '../lib/format';
-import type { BacktestResponse, SystemHealthResponse } from '../types';
+import type {
+  BacktestDefaultsResponse, BacktestResponse, SystemHealthResponse,
+} from '../types';
 
 const PERIODS = ['1y', '2y', '3y', '5y', 'max', 'Custom'];
 const CUSTOM_PERIOD_RE = /^\d+y$/;
@@ -135,6 +137,23 @@ export function Backtest() {
   const [weights, setWeights] = useState<Record<string, string> | null>(null);
   const [newAsset, setNewAsset] = useState('');
   const [assetHint, setAssetHint] = useState<string | null>(null);
+  const [savingDefaults, setSavingDefaults] = useState(false);
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+
+  // Open the advanced section on the live saved values. Hardcoded defaults
+  // would silently overwrite them as soon as the user touches one field,
+  // because a touched panel posts the whole custom block.
+  useEffect(() => {
+    if (advancedTouched || !data?.defaults) return;
+    const d = data.defaults;
+    setMajorsDrift(String(d.majors_drift));
+    setAltsDrift(String(d.alts_drift));
+    setMajorsSell(String(d.majors_sell));
+    setMajorsBuy(String(d.majors_buy));
+    setAltsSell(String(d.alts_sell));
+    setAltsBuy(String(d.alts_buy));
+    setSuppressBear(d.suppress_bear);
+  }, [advancedTouched, data?.defaults]);
 
   // Mark the advanced section dirty: custom is omitted entirely until then,
   // so an untouched section stays a byte-identical plain run.
@@ -185,6 +204,50 @@ export function Backtest() {
   const runDisabled = Boolean(data?.is_running)
     || (period === 'Custom' && !customPeriodValid)
     || (showAdvanced && shownWeights !== null && !allocValid);
+
+  async function saveAsDefault() {
+    const config = data?.config;
+    if (!config) return;
+    setSavingDefaults(true);
+    setSaveMessage(null);
+    try {
+      const result = await apiPost<BacktestDefaultsResponse>(
+        '/api/strategy/backtest/save-default',
+        {
+          allocation: config.custom_allocation ?? null,
+          frequency: config.frequency,
+          // A cache from an older build may predate these fields. The form
+          // values are the closest honest fallback available.
+          majors_drift: config.majors_drift
+            ?? clampNum(majorsDrift, 1, 20, Number(DEFAULT_MAJORS_DRIFT)),
+          alts_drift: config.alts_drift
+            ?? clampNum(altsDrift, 1, 20, Number(DEFAULT_ALTS_DRIFT)),
+          majors_sell: config.majors_sell
+            ?? clampNum(majorsSell, 0.1, 2, Number(DEFAULT_MAJORS_SELL)),
+          majors_buy: config.majors_buy
+            ?? clampNum(majorsBuy, 0.1, 2, Number(DEFAULT_MAJORS_BUY)),
+          alts_sell: config.alts_sell
+            ?? clampNum(altsSell, 0.1, 2, Number(DEFAULT_ALTS_SELL)),
+          alts_buy: config.alts_buy
+            ?? clampNum(altsBuy, 0.1, 2, Number(DEFAULT_ALTS_BUY)),
+          suppress_bear: config.suppress_bear ?? suppressBear,
+        },
+      );
+      setSaveMessage(result.saved
+        ? 'Saved. Rebalancing now uses this run\'s allocation and parameters.'
+        : (result.message ?? 'Not saved.'));
+      if (result.saved) {
+        // refresh both the live defaults and the target allocation the form
+        // uses, so a later advanced edit starts from what was just saved
+        reload();
+        health.reload();
+      }
+    } catch (e) {
+      setSaveMessage(`Save failed: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setSavingDefaults(false);
+    }
+  }
 
   async function run() {
     const body: Record<string, unknown> = {
@@ -515,6 +578,28 @@ export function Backtest() {
               </Panel>
             </div>
           </>
+        )}
+
+        {data.has_data && data.config && (
+          <Panel title="Save as default">
+            <p className="font-ui text-sm"
+               style={{ color: 'var(--text-secondary)', margin: '0 0 var(--space-3) 0' }}>
+              Persist this run&rsquo;s target allocation and rebalance parameters as the
+              live defaults. The backtest window and starting capital are not saved.
+            </p>
+            <div className="flex flex-wrap items-center" style={{ gap: 'var(--space-3)' }}>
+              <Button onClick={saveAsDefault} disabled={savingDefaults}>
+                {savingDefaults ? 'Saving…' : 'Save as default'}
+              </Button>
+              {saveMessage && (
+                <span className="font-ui" style={{ fontSize: '13px',
+                         color: saveMessage.startsWith('Save failed')
+                           ? 'var(--negative)' : 'var(--text-secondary)' }}>
+                  {saveMessage}
+                </span>
+              )}
+            </div>
+          </Panel>
         )}
       </div>
     </>

@@ -12,6 +12,31 @@ const HEALTH = {
   target_allocation: { BTC: 0.5, ETH: 0.5 },
 };
 
+const BT_RESULT = {
+  ...BT_STATE,
+  has_data: true,
+  result: {
+    'Final Portfolio Value': 12000,
+    'Strategy Total Return': 0.2,
+    'Strategy Outperformance': 0.05,
+    'Maximum Drawdown': -0.1,
+  },
+  config: {
+    initial_capital: 10000, period: '2y', frequency: 'weekly',
+    custom_allocation: { BTC: 0.6, ETH: 0.4 },
+    majors_drift: 4, alts_drift: 5,
+    majors_sell: 0.6, majors_buy: 0.8,
+    alts_sell: 0.7, alts_buy: 1.1,
+    suppress_bear: false,
+  },
+  defaults: {
+    majors_drift: 7, alts_drift: 8,
+    majors_sell: 0.9, majors_buy: 1.1,
+    alts_sell: 0.8, alts_buy: 1.2,
+    suppress_bear: false,
+  },
+};
+
 function stubFetch(captured: { body?: Record<string, unknown> }) {
   vi.stubGlobal('fetch', vi.fn(async (url: unknown, init?: { body?: unknown }) => {
     const path = String(url);
@@ -92,6 +117,59 @@ describe('Backtest run payload', () => {
     expect(screen.getByRole('button', { name: /run backtest/i })).toBeDisabled();
     expect(screen.getByText(/must sum to 100%/i)).toBeDefined();
     expect(captured.body).toBeUndefined();
+  });
+});
+
+describe('Backtest advanced defaults', () => {
+  it('opens on the live configured values, not hardcoded defaults', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown) => {
+      const path = String(url);
+      const payload = path.includes('/api/system/health') ? HEALTH : BT_RESULT;
+      return { ok: true, json: async () => payload };
+    }));
+
+    render(<Backtest />);
+    fireEvent.click(await screen.findByRole('button', { name: /advanced parameters/i }));
+
+    expect((screen.getByLabelText('Majors drift threshold (%)') as HTMLInputElement).value)
+      .toBe('7');
+    expect((screen.getByLabelText('Alts buy multiplier') as HTMLInputElement).value)
+      .toBe('1.2');
+  });
+});
+
+describe('Backtest save as default', () => {
+  it('posts the run config and confirms the save', async () => {
+    const captured: { body?: Record<string, unknown> } = {};
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown, init?: { body?: unknown }) => {
+      const path = String(url);
+      if (path.includes('/api/strategy/backtest/save-default')) {
+        if (typeof init?.body === 'string') captured.body = JSON.parse(init.body);
+        return { ok: true, json: async () => ({
+          saved: true, target_allocation: { BTC: 0.6, ETH: 0.4 },
+          rebalance_technical: {}, frequency: 'weekly',
+        }) };
+      }
+      const payload = path.includes('/api/system/health') ? HEALTH : BT_RESULT;
+      return { ok: true, json: async () => payload };
+    }));
+
+    render(<Backtest />);
+    fireEvent.click(await screen.findByRole('button', { name: /save as default/i }));
+
+    await waitFor(() => expect(captured.body).toBeDefined());
+    expect(captured.body).toEqual({
+      allocation: { BTC: 0.6, ETH: 0.4 },
+      frequency: 'weekly',
+      majors_drift: 4,
+      alts_drift: 5,
+      majors_sell: 0.6,
+      majors_buy: 0.8,
+      alts_sell: 0.7,
+      alts_buy: 1.1,
+      suppress_bear: false,
+    });
+    expect(await screen.findByText(/saved\. rebalancing now uses/i)).toBeDefined();
   });
 });
 
