@@ -7,32 +7,41 @@ import streamlit as st
 from crypto_portfolio_tracker.dashboard import utils as ui_utils
 from crypto_portfolio_tracker.portfolio_tracker import ExecutionMode
 from crypto_portfolio_tracker.profit_taking_logic import ProfitTakingAnalyzer
-from crypto_portfolio_tracker.dashboard.components import render_transfer_widget, render_trading_status_banner
+from crypto_portfolio_tracker.dashboard.components import (
+    render_transfer_widget,
+    render_trading_status_banner,
+)
 
 
 def render_rebalancing_page(dashboard):
     """
     Render the portfolio rebalancing page.
-    
+
     This page provides tools for analyzing portfolio allocation, generating rebalancing
     suggestions based on target allocations and technical analysis, and executing
     rebalancing trades. It also includes profit-taking functionality when the portfolio
     is balanced.
-    
+
     The page displays current portfolio status, actionable trades, and allows users
     to select and execute specific trades. It handles both online and offline modes,
     with appropriate guards for trading functionality.
-    
+
     Args:
         dashboard (Dashboard): The main dashboard controller instance
     """
 
     # Clear previous page state if coming from another page
-    keys_to_clear = [ # "rebalance_metrics", "rebalance_suggestions" - Excluded to avoid expensive calls everytime.
+    keys_to_clear = [  # "rebalance_metrics", "rebalance_suggestions" - Excluded to avoid expensive calls everytime.
         "rebalance_usdt",
-        "rebalance_actionable", "rebalance_executing", "rebalance_results",
-        "accepted_trades", "profit_opportunities", "profit_opportunities_loading",
-        "selected_profit_trades", "profit_executing", "profit_results"
+        "rebalance_actionable",
+        "rebalance_executing",
+        "rebalance_results",
+        "accepted_trades",
+        "profit_opportunities",
+        "profit_opportunities_loading",
+        "selected_profit_trades",
+        "profit_executing",
+        "profit_results",
     ]
     ui_utils.initialize_page_state("rebalancing", keys_to_clear)
 
@@ -197,7 +206,13 @@ def render_rebalancing_page(dashboard):
     with col2:
         st.markdown("#### 💰 Available Liquidity")
         tracker = dashboard.initialize_tracker()
+        total_usdt = 0.0
+        spot_earn_usdt = 0.0
+        funding_usdt = 0.0
         try:
+            if tracker is None:
+                st.error("Tracker not initialized")
+                return
             usdt_balance = tracker.get_available_usdt_balance()
 
             total_usdt = float(usdt_balance.get("total", 0.0))
@@ -321,12 +336,18 @@ def render_rebalancing_page(dashboard):
                 if isinstance(opportunities, list):
                     if len(opportunities) > 0:
                         st.markdown("#### 💰 Profit-Taking Opportunities Found!")
-                        st.success(f"Found {len(opportunities)} assets with profit-taking potential")
+                        st.success(
+                            f"Found {len(opportunities)} assets with profit-taking potential"
+                        )
                         _render_profit_opportunities_section(dashboard, opportunities)
                     else:
-                        st.info("✅ No profit-taking opportunities found at current thresholds")
+                        st.info(
+                            "✅ No profit-taking opportunities found at current thresholds"
+                        )
                 else:
-                    st.warning(f"Unexpected opportunities format: {type(opportunities)}")
+                    st.warning(
+                        f"Unexpected opportunities format: {type(opportunities)}"
+                    )
 
         # Show actionable trades with enhanced selection interface
         elif not actionable_trades.empty:
@@ -573,6 +594,8 @@ def render_rebalancing_page(dashboard):
 
                 tracker = dashboard.initialize_tracker()
                 suggestions_df = st.session_state.rebalance_suggestions
+                if suggestions_df is None or suggestions_df.empty:
+                    raise RuntimeError("No rebalancing suggestions available.")
 
                 # Filter to only accepted trades
                 accepted_suggestions = []
@@ -585,6 +608,7 @@ def render_rebalancing_page(dashboard):
                 progress_bar.progress(30)
                 status_text.text("📊 Preparing trade execution...")
 
+                result = None
                 if accepted_suggestions:
                     # Create filtered DataFrame
                     filtered_df = pd.DataFrame(accepted_suggestions)
@@ -605,8 +629,7 @@ def render_rebalancing_page(dashboard):
 
                     # Run execution
                     result = asyncio.run(
-                        tracker.execute_rebalancing_trades
-(
+                        tracker.execute_rebalancing_trades(
                             filtered_df,
                             earn_balances,
                             confirmation_callback=None,  # Add this parameter
@@ -640,14 +663,17 @@ Executed {result.data.get("trades_executed", 0)} trade(s)
     """
                 else:
                     st.session_state.rebalance_results = (
-                        f"❌ Rebalancing failed:\n" + "\n".join(result.errors)
+                        "❌ No rebalancing trades selected for execution."
                     )
                 progress_bar.progress(100)
-                status_text.text(
-                    "✅ Execution completed!"
-                    if result.success
-                    else "❌ Execution failed!"
-                )
+                if result is not None:
+                    status_text.text(
+                        "✅ Execution completed!"
+                        if result.success
+                        else "❌ Execution failed!"
+                    )
+                else:
+                    status_text.text("❌ No trades selected!")
             except Exception as e:
                 progress_bar.progress(100)
                 status_text.text("❌ Setup failed!")

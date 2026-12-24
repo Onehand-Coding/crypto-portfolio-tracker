@@ -10,7 +10,7 @@ import socket
 import time
 from datetime import timedelta
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional, cast
 
 import requests
 import yfinance as yf
@@ -26,6 +26,7 @@ from .config import ConfigManager
 from .database import DatabaseManager
 from .exceptions import NetworkOperationError, NetworkUnavailableError
 from .models import TradeResult
+from .symbol_mapper import SymbolMapper
 
 
 class DataSynchronizer:
@@ -45,11 +46,11 @@ class DataSynchronizer:
         db_manager: DatabaseManager,
         binance_client: Optional[Client] = None,
         fetcher: Optional[BinanceFetcher] = None,
-        cache_dir: Path = None,
-        coingecko_price_cache: Cache = None,
-        yfinance_disk_cache: Cache = None,
-        fiat_exchange_rate_cache: Cache = None,
-        symbol_mappings: Dict = None,
+        cache_dir: Optional[Path] = None,
+        coingecko_price_cache: Optional[Cache] = None,
+        yfinance_disk_cache: Optional[Cache] = None,
+        fiat_exchange_rate_cache: Optional[Cache] = None,
+        symbol_mappings: Optional[SymbolMapper | Dict[str, Any]] = None,
         offline_mode: bool = False,
     ):
         """
@@ -114,9 +115,9 @@ class DataSynchronizer:
                 api_key, api_secret, requests_params={"timeout": client_timeout}
             )
 
-            client.RECV_WINDOW = recv_window
+            client.REQUEST_RECVWINDOW = recv_window
             self.logger.debug(
-                f"Set Binance client recvWindow to {client.RECV_WINDOW}ms."
+                f"Set Binance client recvWindow to {client.REQUEST_RECVWINDOW}ms."
             )
 
             # Actively sync time with the server to prevent all recvWindow errors.
@@ -160,7 +161,7 @@ class DataSynchronizer:
             server_time = client.get_server_time()["serverTime"]
             local_time = int(time.time() * 1000)
             time_offset = server_time - local_time
-            client._server_time_offset = time_offset
+            client.timestamp_offset = time_offset
             self.logger.info(
                 f"Time synchronized for {context}. New offset: {time_offset}ms."
             )
@@ -179,15 +180,15 @@ class DataSynchronizer:
         prices: Dict[str, Optional[float]] = {symbol: 0.0 for symbol in symbols}
         coingecko_config = self.config.get("apis", {}).get("coingecko", {})
 
-        ids_to_fetch = {
-            self.symbol_mappings.get(s.upper())
-            for s in symbols
-            if self.symbol_mappings.get(s.upper())
-        }
+        ids_to_fetch: set[str] = set()
+        for s in symbols:
+            coin_id = self.symbol_mappings.get(s.upper())
+            if isinstance(coin_id, str) and coin_id:
+                ids_to_fetch.add(coin_id)
         if not ids_to_fetch:
             return prices
 
-        ids_string = ",".join(list(ids_to_fetch))
+        ids_string = ",".join(sorted(ids_to_fetch))
         url = f"{coingecko_config.get('base_url')}/simple/price"
         params = {"ids": ids_string, "vs_currencies": "usd"}
 
@@ -260,7 +261,7 @@ class DataSynchronizer:
 
         # Check cache first
         if self.coingecko_price_cache and cache_key in self.coingecko_price_cache:
-            cached_price = self.coingecko_price_cache[cache_key]
+            cached_price = cast(Optional[float], self.coingecko_price_cache[cache_key])
             if cached_price is not None:
                 return cached_price
 
@@ -338,7 +339,10 @@ class DataSynchronizer:
                     self.coingecko_price_cache
                     and fallback_cache_key in self.coingecko_price_cache
                 ):
-                    cached_fallback = self.coingecko_price_cache[fallback_cache_key]
+                    cached_fallback = cast(
+                        Optional[float],
+                        self.coingecko_price_cache[fallback_cache_key],
+                    )
                     if cached_fallback is not None:
                         self.logger.info(
                             f"Using cached fallback price for {symbol_upper} on {fallback_date_str}: ${cached_fallback:.6f}"
@@ -396,7 +400,9 @@ class DataSynchronizer:
 
         # Check cache first
         if self.fiat_exchange_rate_cache and cache_key in self.fiat_exchange_rate_cache:
-            cached_rate = self.fiat_exchange_rate_cache[cache_key]
+            cached_rate = cast(
+                Optional[float], self.fiat_exchange_rate_cache[cache_key]
+            )
             if cached_rate is not None:
                 return cached_rate
 
@@ -473,7 +479,9 @@ class DataSynchronizer:
         # Check if ticker is in cache
         if self.yfinance_disk_cache and cache_key in self.yfinance_disk_cache:
             try:
-                cached_ticker = self.yfinance_disk_cache[cache_key]
+                cached_ticker = cast(
+                    Optional[yf.Ticker], self.yfinance_disk_cache[cache_key]
+                )
                 if cached_ticker:
                     return cached_ticker
             except Exception as e:
@@ -501,53 +509,58 @@ class DataSynchronizer:
             self.logger.info("Skipping data sync - offline mode active")
             return True
 
+        fetcher = self.fetcher
+        if fetcher is None:
+            self.logger.error("Binance fetcher not available; cannot sync.")
+            return False
+
         self.logger.info("Starting data synchronization pipeline...")
         lookback_config = self.config.get("history_lookback_days", {})
 
         # Define all possible data sources for production mode
         all_data_sources = {
             "Binance Trade": {
-                "fetcher": self.fetcher.fetch_binance_transactions,
+                "fetcher": fetcher.fetch_binance_transactions,
                 "days": lookback_config.get("trades", 90),
             },
             "Binance Transfer": {
-                "fetcher": self.fetcher.fetch_transfer_history,
+                "fetcher": fetcher.fetch_transfer_history,
                 "days": lookback_config.get("transfers", 90),
             },
             "Binance Deposit": {
-                "fetcher": self.fetcher.fetch_deposit_history,
+                "fetcher": fetcher.fetch_deposit_history,
                 "days": lookback_config.get("deposits", 90),
             },
             "Binance Withdrawal": {
-                "fetcher": self.fetcher.fetch_withdrawal_history,
+                "fetcher": fetcher.fetch_withdrawal_history,
                 "days": lookback_config.get("withdrawals", 90),
             },
             "Binance P2P Buy": {
-                "fetcher": self.fetcher.fetch_p2p_usdt_buys,
+                "fetcher": fetcher.fetch_p2p_usdt_buys,
                 "days": lookback_config.get("p2p_buys", 90),
             },
             "Binance P2P Sell": {
-                "fetcher": self.fetcher.fetch_p2p_usdt_sells,
+                "fetcher": fetcher.fetch_p2p_usdt_sells,
                 "days": lookback_config.get("p2p_sells", 90),
             },
             "Binance Convert": {
-                "fetcher": self.fetcher.fetch_spot_convert_history,
+                "fetcher": fetcher.fetch_spot_convert_history,
                 "days": lookback_config.get("spot_convert_history", 90),
             },
             "Binance Dividend": {
-                "fetcher": self.fetcher.fetch_dividend_history,
+                "fetcher": fetcher.fetch_dividend_history,
                 "days": lookback_config.get("dividend_history", 90),
             },
             "Binance Simple Earn Reward": {
-                "fetcher": self.fetcher.fetch_simple_earn_rewards,
+                "fetcher": fetcher.fetch_simple_earn_rewards,
                 "days": lookback_config.get("simple_earn_rewards", 90),
             },
             "Binance Simple Earn Subscription": {
-                "fetcher": self.fetcher.fetch_simple_earn_subscriptions,
+                "fetcher": fetcher.fetch_simple_earn_subscriptions,
                 "days": lookback_config.get("simple_earn_subscriptions", 90),
             },
             "Binance Simple Earn Redemption": {
-                "fetcher": self.fetcher.fetch_simple_earn_redemptions,
+                "fetcher": fetcher.fetch_simple_earn_redemptions,
                 "days": lookback_config.get("simple_earn_redemptions", 90),
             },
         }
@@ -590,24 +603,22 @@ class DataSynchronizer:
 
         # Only check for staking history if not in testnet mode
         if fetch_staking:
-            staking_ts_map = {
-                "Binance Staking Subscription": self.db_manager.get_latest_timestamp_for_source(
-                    "Binance Staking Subscription"
-                ),
-                "Binance Staking Redemption": self.db_manager.get_latest_timestamp_for_source(
-                    "Binance Staking Redemption"
-                ),
-                "Binance Staking Interest": self.db_manager.get_latest_timestamp_for_source(
-                    "Binance Staking Interest"
-                ),
-            }
+            staking_ts_map: Dict[str, datetime.datetime] = {}
+            for source_name in (
+                "Binance Staking Subscription",
+                "Binance Staking Redemption",
+                "Binance Staking Interest",
+            ):
+                latest = self.db_manager.get_latest_timestamp_for_source(source_name)
+                if latest is not None:
+                    staking_ts_map[source_name] = latest
             self.logger.info(
                 "Checking for Staking history (Subscriptions, Redemptions, Interest)..."
             )
             fetcher_tasks.append(
                 asyncio.ensure_future(
                     asyncio.to_thread(
-                        self.fetcher.fetch_staking_history,
+                        fetcher.fetch_staking_history,
                         source_name="Binance Staking",
                         days_back=lookback_config.get("staking_history", 90),
                         latest_known_ts_map=staking_ts_map,
@@ -620,14 +631,14 @@ class DataSynchronizer:
             return True
 
         # 1. GATHER
-        self.fetcher.reset_sync_fetch_failure()
+        fetcher.reset_sync_fetch_failure()
         self.logger.info(
             f"Launching {len(fetcher_tasks)} data fetching tasks concurrently..."
         )
         results = await asyncio.gather(*fetcher_tasks, return_exceptions=True)
 
         all_raw_transactions = []
-        fetch_failed = getattr(self.fetcher, "_sync_fetch_failed", False) is True
+        fetch_failed = getattr(fetcher, "_sync_fetch_failed", False) is True
         for res in results:
             if isinstance(res, list):
                 all_raw_transactions.extend(res)
@@ -837,20 +848,24 @@ class DataSynchronizer:
 
             # Check source wallet balance first
             source_balance = 0.0
+            fetcher = self.fetcher
+            if fetcher is None:
+                result.errors.append("Binance fetcher not available")
+                return result
             if source_wallet == "funding":
-                balances = self.fetcher.fetch_funding_balance()
+                balances = fetcher.fetch_funding_balance()
                 for balance in balances:
                     if balance.get("asset") == asset:
                         source_balance = float(balance.get("free", 0.0))
                         break
             elif source_wallet == "spot":
-                balances = self.fetcher.fetch_binance_balances()
+                balances = fetcher.fetch_binance_balances()
                 for _, row in balances.iterrows():
                     if row["symbol"] == asset:
                         source_balance = float(row["quantity"])
                         break
             elif source_wallet == "futures":
-                balances = self.fetcher.fetch_futures_balance()
+                balances = fetcher.fetch_futures_balance()
                 for balance in balances:
                     if balance.get("asset") == asset:
                         source_balance = float(balance.get("balance", 0.0))
@@ -883,7 +898,11 @@ class DataSynchronizer:
             self.logger.info(f"Executing transfer: {transfer_params}")
 
             # Use the asset transfer endpoint
-            transfer_result = self.binance_client._request_margin_api(
+            binance_client = self.binance_client
+            if binance_client is None:
+                result.errors.append("Binance client not available")
+                return result
+            transfer_result = binance_client._request_margin_api(
                 "post", "asset/transfer", signed=True, data=transfer_params
             )
 

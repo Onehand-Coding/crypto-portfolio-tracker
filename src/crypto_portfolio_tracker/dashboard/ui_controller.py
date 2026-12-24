@@ -12,12 +12,12 @@ from crypto_portfolio_tracker.exceptions import NetworkUnavailableError
 class Dashboard:
     """
     Main stateful controller for the Streamlit UI.
-    
+
     This class manages the state and initialization of the dashboard application,
     including the portfolio tracker, configuration, and session state. It handles
     the initialization of the tracker in both online and offline modes, and provides
     methods for common dashboard operations like syncing and snapshot management.
-    
+
     The controller uses Streamlit's session state to persist data across user interactions
     and page navigations.
     """
@@ -25,7 +25,7 @@ class Dashboard:
     def __init__(self):
         """
         Initialize the dashboard controller.
-        
+
         Sets up initial state variables and calls initialize_session_state() to
         set up default session state values.
         """
@@ -134,6 +134,9 @@ class Dashboard:
 
     def save_snapshot(self):
         tracker = self.initialize_tracker()
+        if tracker is None:
+            st.error("Tracker not initialized")
+            return
         try:
             if self.portfolio_metrics:
                 tracker.save_snapshot(self.portfolio_metrics)

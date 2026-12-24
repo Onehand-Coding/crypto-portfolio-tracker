@@ -33,6 +33,7 @@ from .portfolio_tracker import CryptoPortfolioTracker, ExecutionMode
 from .config import ConfigManager
 from .exceptions import NetworkOperationError, NetworkUnavailableError
 from .rebalancing_backtester import RebalancingBacktester
+
 # from .strategy_backtester import StrategyBacktester
 from .crypto_trend_analyzer import CryptoTrendAnalyzer
 from . import __version__
@@ -232,12 +233,13 @@ def print_portfolio_summary(tracker: CryptoPortfolioTracker, metrics: Dict[str, 
     crypto_pl_usd = metrics.get("crypto_only_unrealized_pl_usd", 0)
     crypto_pl_pct = metrics.get("crypto_only_unrealized_pl_percent", 0)
     color_crypto_unrealized = "\033[92m" if crypto_pl_usd >= 0 else "\033[91m"
-    
+
     print(
         f"Unrealized P/L (FIFO):     {color_crypto_unrealized}${crypto_pl_usd:,.2f} ({crypto_pl_pct:.2f}%){color_end} (excludes stablecoins)"
     )
 
     # Print All Holdings Table
+    header = f"{'Asset':<11} {'Total Qty':<15} {'Spot Qty':<15} {'Earn Qty':<15} {'Value (USD)':<15} {'Cost Basis':<15} {'P/L (USD)':<15} {'Alloc.':<10}"
     holdings_df = metrics.get("holdings_df")
     if holdings_df is not None and not holdings_df.empty:
         print(
@@ -246,7 +248,6 @@ def print_portfolio_summary(tracker: CryptoPortfolioTracker, metrics: Dict[str, 
                 LINE_WIDTH
             )
         )
-        header = f"{'Asset':<11} {'Total Qty':<15} {'Spot Qty':<15} {'Earn Qty':<15} {'Value (USD)':<15} {'Cost Basis':<15} {'P/L (USD)':<15} {'Alloc.':<10}"
         print(header)
         print("-" * len(header))
         for _, row in holdings_df.sort_values(
@@ -275,7 +276,6 @@ def print_portfolio_summary(tracker: CryptoPortfolioTracker, metrics: Dict[str, 
                 LINE_WIDTH
             )
         )
-        header = f"{'Asset':<11} {'Total Qty':<15} {'Spot Qty':<15} {'Earn Qty':<15} {'Value (USD)':<15} {'Cost Basis':<15} {'P/L (USD)':<15} {'Alloc.':<10}"
         print(header)
         print("-" * len(header))
         for _, row in core_holdings_df.sort_values(
@@ -304,7 +304,6 @@ def print_portfolio_summary(tracker: CryptoPortfolioTracker, metrics: Dict[str, 
                 LINE_WIDTH
             )
         )
-        header = f"{'Asset':<11} {'Total Qty':<15} {'Spot Qty':<15} {'Earn Qty':<15} {'Value (USD)':<15} {'Cost Basis':<15} {'P/L (USD)':<15} {'Alloc.':<10}"
         print(header)
         print("-" * len(header))
         for _, row in other_holdings_df.sort_values(
@@ -326,10 +325,10 @@ def print_portfolio_summary(tracker: CryptoPortfolioTracker, metrics: Dict[str, 
     print("=" * len(header))
 
     # --- Print Individual Wallet Summaries ---
-    futures_balances = metrics.get("futures_balances")
+    futures_balances = metrics.get("futures_balances") or []
     _print_wallet_summary("Futures Wallet Summary", futures_balances, "balance")
 
-    funding_balances = metrics.get("funding_balances")
+    funding_balances = metrics.get("funding_balances") or []
     _print_wallet_summary("Funding Wallet Summary", funding_balances, "free")
 
 
@@ -415,7 +414,9 @@ def print_rebalance_suggestions(
 
     # Sort the DataFrame before printing for a logical display
     signal_order = {"SELL": 0, "BUY": 1, "HOLD": 2}
-    suggestions_df["signal_order"] = suggestions_df["Signal"].map(signal_order)
+    suggestions_df["signal_order"] = suggestions_df["Signal"].map(
+        lambda value: signal_order.get(str(value), len(signal_order))
+    )
     suggestions_df = suggestions_df.sort_values(
         by=["signal_order", "Drift (pts)"], ascending=[True, True]
     )
@@ -436,7 +437,7 @@ def print_rebalance_suggestions(
         print("-" * 88)
 
     for _, row in suggestions_df.iterrows():
-        signal = row["Signal"]
+        signal = str(row["Signal"])
         if signal == "SELL":
             color_code = "\033[91m"
         elif signal == "BUY":
@@ -615,13 +616,13 @@ async def run_rebalancing_backtest(tracker: CryptoPortfolioTracker):
         backtester.run(
             initial_capital=initial_capital, period=period, frequency=frequency
         )
-        
+
         # Format and print the report using the stored statistics
-        summary_stats = getattr(backtester, 'summary_stats', {})
+        summary_stats = getattr(backtester, "summary_stats", {})
         if not summary_stats:
             print("\n--- No report data available ---")
             return
-            
+
         if "error" in summary_stats:
             print(f"\n--- {summary_stats['error']} ---")
             return
@@ -631,20 +632,24 @@ async def run_rebalancing_backtest(tracker: CryptoPortfolioTracker):
         print("DYNAMIC REBALANCING STRATEGY - BACKTEST REPORT")
         print("=" * 80)
         print(f"Initial Capital:         ${summary_stats['Initial Capital']:,.2f}")
-        print(f"Final Portfolio Value:   ${summary_stats['Final Portfolio Value']:,.2f}")
+        print(
+            f"Final Portfolio Value:   ${summary_stats['Final Portfolio Value']:,.2f}"
+        )
         print("-" * 40)
         print(f"Strategy Total Return:   {summary_stats['Strategy Total Return']:,.2%}")
         print(f"Buy & Hold Return:       {summary_stats['Buy & Hold Return']:,.2%}")
-        print(f"Strategy Outperformance: {summary_stats['Strategy Outperformance']:+.2%}")
+        print(
+            f"Strategy Outperformance: {summary_stats['Strategy Outperformance']:+.2%}"
+        )
         print(f"Maximum Drawdown:        {summary_stats['Maximum Drawdown']:,.2%}")
         print(f"Annualized Volatility:   {summary_stats['Annualized Volatility']:,.2%}")
         print(f"Sharpe Ratio:            {summary_stats['Sharpe Ratio']:.2f}")
         print("-" * 40)
         print(f"Total Trades Executed:   {summary_stats['Total Trades Executed']}")
         print("=" * 80)
-        
+
         # Print trade log
-        trade_log = summary_stats.get('Trade Log', [])
+        trade_log = summary_stats.get("Trade Log", [])
         if trade_log:
             print("\n--- Recent Trade Log (Last 15) ---")
             for log_entry in trade_log[-15:]:
@@ -705,7 +710,11 @@ async def run_manual_trade_session(tracker: CryptoPortfolioTracker):
 
             is_quote_qty = "USDT" in amount_str_input
             try:
-                numeric_part = re.search(r"[\d\.]+", amount_str_input).group(0)
+                match = re.search(r"[\d\.]+", amount_str_input)
+                if match is None:
+                    print("❌ Invalid amount format. Could not parse number.")
+                    continue
+                numeric_part = match.group(0)
                 amount = float(numeric_part)
                 if amount <= 0:
                     print("❌ Amount must be greater than zero.")
@@ -795,12 +804,19 @@ async def run_rebalancing_menu(tracker: CryptoPortfolioTracker):
     # 2. Calculate TOTAL available USDT (Spot + Earn)
     total_usdt_balance = 0
     try:
-        spot_balance = float(
-            tracker.binance_client.get_asset_balance(asset="USDT").get("free", 0.0)
-        )
+        binance_client = tracker.binance_client
+        if binance_client is None:
+            raise RuntimeError("Binance client not available")
+        spot_balance_data = binance_client.get_asset_balance(asset="USDT")
+        if spot_balance_data is None:
+            raise RuntimeError("Could not fetch USDT spot balance")
+        spot_balance = float(spot_balance_data.get("free", 0.0))
         total_usdt_balance += spot_balance
         if not tracker.config_manager.is_testnet_mode:
-            earn_positions = tracker.fetcher.fetch_simple_earn_balances(
+            fetcher = tracker.fetcher
+            if fetcher is None:
+                raise RuntimeError("Binance fetcher not available")
+            earn_positions = fetcher.fetch_simple_earn_balances(
                 pd.DataFrame([{"symbol": "USDT"}])
             )
             earn_balance = earn_positions.get("USDT", 0.0)
@@ -823,7 +839,11 @@ async def run_rebalancing_menu(tracker: CryptoPortfolioTracker):
         profit_enabled = profit_config.get("enabled", False)
 
         if profit_enabled:
-            check_profit = await loop.run_in_executor(None, input, "\n💡 Since your portfolio is balanced, Check for profit-taking opportunities? (y/n): ")
+            check_profit = await loop.run_in_executor(
+                None,
+                input,
+                "\n💡 Since your portfolio is balanced, Check for profit-taking opportunities? (y/n): ",
+            )
             check_profit = check_profit.strip().lower()
 
             if check_profit in ["y", "yes"]:
@@ -841,7 +861,6 @@ async def run_rebalancing_menu(tracker: CryptoPortfolioTracker):
                 )
 
                 if isinstance(opportunities_list, list) and len(opportunities_list) > 0:
-
                     await _run_integrated_profit_taking(
                         tracker, opportunities_list, is_live
                     )
@@ -875,6 +894,8 @@ async def run_rebalancing_menu(tracker: CryptoPortfolioTracker):
             elif action in ["EXECUTE ALL", "EXECUTE"]:
                 logger.info("Preparing for rebalance execution...")
                 try:
+                    if tracker.binance_client is None:
+                        raise RuntimeError("Binance client not available")
                     tracker._sync_binance_client_time(
                         tracker.binance_client, context="rebalancing"
                     )
@@ -883,7 +904,10 @@ async def run_rebalancing_menu(tracker: CryptoPortfolioTracker):
                     if not tracker.config_manager.is_testnet_mode:
                         print("Verifying balances in Spot and Earn wallets...")
                         spot_balances_df = tracker.fetch_binance_balances()
-                        earn_balances = tracker.fetcher.fetch_simple_earn_balances(
+                        fetcher = tracker.fetcher
+                        if fetcher is None:
+                            raise RuntimeError("Binance fetcher not available")
+                        earn_balances = fetcher.fetch_simple_earn_balances(
                             spot_balances_df
                         )
                     else:
@@ -1142,7 +1166,7 @@ async def _restore_database_interactive(tracker: CryptoPortfolioTracker):
             )
             if confirm.strip() == "RESTORE":
                 print("Restoring database...")
-                if await tracker.db_manager.restore_from_backup(selected_backup):
+                if tracker.db_manager.restore_from_backup(selected_backup):
                     print("\n✅ Restore successful. PLEASE RESTART THE APPLICATION.")
                 else:
                     print("❌ Restore failed. Check logs.")
@@ -1544,7 +1568,8 @@ async def run_dca_menu(tracker: CryptoPortfolioTracker):
         # 0. Completion plan vs DCA with new funds. The plan needs no USDT, so
         # it is offered before the balance gate below (a zero balance returns).
         plan_choice = await loop.run_in_executor(
-            None, input,
+            None,
+            input,
             "\n1. 📐 Completion plan (finish targets, no sells)\n"
             "2. 💸 DCA with new funds\nSelect (1-2, Enter to return): ",
         )
@@ -1779,7 +1804,7 @@ async def run_transfer_menu(tracker: CryptoPortfolioTracker):
                 current_prices = tracker._get_current_prices(symbols)
 
                 for _, row in spot_balances_df.iterrows():
-                    symbol = row["symbol"]
+                    symbol = str(row["symbol"])
                     quantity = row["quantity"]
                     price = current_prices.get(symbol, 0.0)
                     asset_value = quantity * price
@@ -1902,9 +1927,7 @@ async def full_sync_menu(tracker: CryptoPortfolioTracker):
     print_portfolio_summary(tracker, metrics)
 
     loop = asyncio.get_event_loop()
-    save_snapshot = await loop.run_in_executor(
-        None, input, "📸 Save snapshot? (y/n): "
-    )
+    save_snapshot = await loop.run_in_executor(None, input, "📸 Save snapshot? (y/n): ")
     if save_snapshot in ["y", "yes"]:
         tracker.save_snapshot(metrics)
         print("✅ Snapshot saved successfully!")

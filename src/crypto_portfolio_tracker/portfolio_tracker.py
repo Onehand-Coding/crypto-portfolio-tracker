@@ -8,6 +8,7 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+import pandas as pd
 from binance.client import Client
 from diskcache import Cache
 
@@ -238,8 +239,8 @@ class CryptoPortfolioTracker:
 
     async def get_profit_taking_opportunities(
         self,
-        core_holdings_df: Optional = None,
-        rebalance_suggestions_df: Optional = None,
+        core_holdings_df: Optional[pd.DataFrame] = None,
+        rebalance_suggestions_df: Optional[pd.DataFrame] = None,
         cached_trend_data: Optional[Dict[str, Any]] = None,
     ):
         """Get profit taking opportunities - delegates to PortfolioAnalyzer."""
@@ -339,6 +340,8 @@ class CryptoPortfolioTracker:
 
     def fetch_binance_balances(self):
         """Fetch Binance balances - delegates to original fetcher for compatibility."""
+        if self.fetcher is None:
+            raise RuntimeError("Binance fetcher not available")
         return self.fetcher.fetch_binance_balances()
 
     def update_holdings_from_transactions(self):
