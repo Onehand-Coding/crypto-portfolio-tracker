@@ -1,12 +1,13 @@
 import logging
 import asyncio
 import functools
+import math
 import threading
 from enum import Enum
 from pathlib import Path
 from datetime import datetime
 from dataclasses import asdict, dataclass
-from typing import Dict, List, Tuple, Optional, Any
+from typing import Dict, List, Tuple, Optional, Any, cast
 
 import pandas as pd
 import yfinance as yf
@@ -21,6 +22,21 @@ _YFINANCE_DOWNLOAD_LOCK = threading.Lock()
 # Suppress yfinance verbose error logging
 logging.getLogger("yfinance").setLevel(logging.WARNING)
 logging.getLogger("yfinance").propagate = False
+
+
+def _to_optional_float(value: Any) -> Optional[float]:
+    if value is None:
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if math.isnan(number) else number
+
+
+def _to_float(value: Any, default: float = 0.0) -> float:
+    number = _to_optional_float(value)
+    return default if number is None else number
 
 
 class TrendCondition(Enum):
@@ -74,20 +90,20 @@ def get_market_regime(long_term_report: Dict[str, Any]) -> bool:
 class CryptoTrendAnalyzer:
     """
     Analyzes cryptocurrency market trends using technical indicators.
-    
+
     This class provides comprehensive technical analysis of cryptocurrency markets
     using various indicators including moving averages, RSI, MACD, and support/resistance levels.
     It can generate reports for different timeframes (long-term, swing, day) and is used
     by both the main application for live analysis and by backtesting engines.
-    
+
     The analyzer supports data fetching from both yfinance and Binance as fallback,
     with caching to minimize API calls and improve performance.
     """
-    
+
     def __init__(self, config: Dict[str, Any], binance_client: Optional[Client] = None):
         """
         Initialize the crypto trend analyzer.
-        
+
         Args:
             config: Configuration dictionary containing analyzer settings
             binance_client: Optional Binance client for fallback data fetching
@@ -121,6 +137,7 @@ class CryptoTrendAnalyzer:
             self.logger.info(
                 f"Fetching {period} of {interval} data for {yf_ticker} from yfinance..."
             )
+
             # yfinance's downloader uses shared process state and can return
             # another ticker's frame when called concurrently. Keep the
             # blocking call in a worker, but serialize the downloader itself.
@@ -135,7 +152,7 @@ class CryptoTrendAnalyzer:
                     )
 
             data = await asyncio.to_thread(download)
-            if not data.empty:
+            if data is not None and not data.empty:
                 if isinstance(data.columns, pd.MultiIndex):
                     data.columns = data.columns.get_level_values(0)
                     # yfinance can return duplicate OHLC names for a single
@@ -206,7 +223,7 @@ class CryptoTrendAnalyzer:
                     "tb_quote_av",
                     "ignore",
                 ]
-                data = pd.DataFrame(klines, columns=cols)
+                data = pd.DataFrame(klines, columns=pd.Index(cols))
 
                 # --- THIS IS THE ONLY REQUIRED CHANGE ---
                 # This ensures the timestamp is made timezone-aware (UTC), preventing the crash.
@@ -218,6 +235,7 @@ class CryptoTrendAnalyzer:
                 data = data[["Open", "High", "Low", "Close", "Volume"]].apply(
                     pd.to_numeric, errors="coerce"
                 )
+                data = cast(pd.DataFrame, data)
                 self.logger.info(
                     f"Successfully fetched {len(data)} data points for {symbol} from Binance API fallback."
                 )
@@ -313,33 +331,36 @@ class CryptoTrendAnalyzer:
         latest = indicator_df.iloc[-1]
         previous = indicator_df.iloc[-2]
 
-        current_price = latest.get("Close", 0.0)
+        current_price = _to_float(latest.get("Close"), 0.0)
+        first_close = _to_float(indicator_df["Close"].iloc[0], 0.0)
         price_change_pct = (
-            ((current_price / indicator_df["Close"].iloc[0]) - 1) * 100
-            if indicator_df["Close"].iloc[0] > 0
-            else 0
+            ((current_price / first_close) - 1) * 100 if first_close > 0 else 0
         )
 
         sma_short_len = timeframe_cfg.get("sma_short_window")
         sma_long_len = timeframe_cfg.get("sma_long_window")
 
-        sma_short_val = latest.get(f"SMA_{sma_short_len}", 0.0)
-        sma_long_val = latest.get(f"SMA_{sma_long_len}", 0.0)
-        rsi_val = latest.get(f"RSI_{self.rsi_period}", 50.0)
+        sma_short_val = _to_float(latest.get(f"SMA_{sma_short_len}"), 0.0)
+        sma_long_val = _to_float(latest.get(f"SMA_{sma_long_len}"), 0.0)
+        rsi_val = _to_float(latest.get(f"RSI_{self.rsi_period}"), 50.0)
 
         # --- FIX: Pass the correct arguments to the corrected function signature ---
         active_conditions = self._evaluate_conditions(
             latest, previous, sma_short_val, sma_long_val, rsi_val
         )
 
-        if (
-            "Volume" in indicator_df.columns
-            and len(indicator_df) > 20
-            and pd.notna(indicator_df["Volume"].iloc[-1])
-        ):
+        if "Volume" in indicator_df.columns and len(indicator_df) > 20:
+            volume = cast(pd.Series, indicator_df["Volume"])
+            volume_last = _to_optional_float(volume.iloc[-1])
+            volume_mean = _to_optional_float(
+                cast(pd.Series, volume.rolling(window=20).mean()).iloc[-1]
+            )
+            latest_volume = _to_optional_float(latest.get("Volume"))
             if (
-                latest.get("Volume", 0)
-                > indicator_df["Volume"].rolling(window=20).mean().iloc[-1] * 2
+                volume_last is not None
+                and volume_mean is not None
+                and latest_volume is not None
+                and latest_volume > volume_mean * 2
             ):
                 active_conditions.append(TrendCondition.VOLUME_SPIKE)
 
@@ -388,6 +409,8 @@ class CryptoTrendAnalyzer:
         # Get the integer index of the simulation date to find the previous day
         try:
             date_idx = indicator_df.index.get_loc(sim_date)
+            if not isinstance(date_idx, int):
+                raise KeyError(f"Non-unique date index for {sim_date}")
             if date_idx == 0:  # Not enough data for a 'previous' row
                 return TrendAnalysis(
                     symbol,
@@ -477,8 +500,9 @@ class CryptoTrendAnalyzer:
             else:
                 conditions.append(TrendCondition.DEATH_CROSS)
 
+        current_close = _to_float(latest.get("Close"), 0.0)
         if sma_long > 0:
-            if latest.get("Close", 0) > sma_long:
+            if current_close > sma_long:
                 conditions.append(TrendCondition.PRICE_ABOVE_SMA200)
             else:
                 conditions.append(TrendCondition.PRICE_BELOW_SMA200)
@@ -490,16 +514,16 @@ class CryptoTrendAnalyzer:
         elif 40 <= rsi <= 60:
             conditions.append(TrendCondition.NEUTRAL_RSI)
 
-        macd_line = latest.get("MACD_12_26_9")
-        macd_signal = latest.get("MACDs_12_26_9")
-        macd_line_prev = previous.get("MACD_12_26_9")
-        macd_signal_prev = previous.get("MACDs_12_26_9")
+        macd_line = _to_optional_float(latest.get("MACD_12_26_9"))
+        macd_signal = _to_optional_float(latest.get("MACDs_12_26_9"))
+        macd_line_prev = _to_optional_float(previous.get("MACD_12_26_9"))
+        macd_signal_prev = _to_optional_float(previous.get("MACDs_12_26_9"))
 
         if (
-            pd.notna(macd_line)
-            and pd.notna(macd_signal)
-            and pd.notna(macd_line_prev)
-            and pd.notna(macd_signal_prev)
+            macd_line is not None
+            and macd_signal is not None
+            and macd_line_prev is not None
+            and macd_signal_prev is not None
         ):
             if macd_line_prev < macd_signal_prev and macd_line > macd_signal:
                 conditions.append(TrendCondition.MACD_BULLISH_CROSS)
@@ -524,7 +548,7 @@ class CryptoTrendAnalyzer:
             return None
 
         interval = "1wk" if timeframe == "long_term" else "1d"
-        report = {
+        report: Dict[str, Any] = {
             "timestamp": datetime.now().isoformat(),
             "timeframe": timeframe,
             "interval": interval,
@@ -599,7 +623,7 @@ if __name__ == "__main__":
 
     async def main_test():
         try:
-            from config import ConfigManager
+            from crypto_portfolio_tracker.config import ConfigManager
 
             print("Running CryptoTrendAnalyzer in standalone test mode...")
             config_manager = ConfigManager()

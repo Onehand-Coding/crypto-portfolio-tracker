@@ -1,7 +1,7 @@
 import hashlib
 import logging
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Dict, Any, List, cast
 
 import numpy as np
 import pandas as pd
@@ -15,11 +15,11 @@ from .crypto_trend_analyzer import CryptoTrendAnalyzer, TrendCondition
 class RebalancingBacktester:
     """
     Performs a 1:1 backtest of the live rebalancing strategy.
-    
+
     This backtester simulates the rebalancing strategy over historical data to evaluate its performance.
     It pre-calculates all technical indicators for performance optimization and then calls the central
     rebalancing logic engine to generate trade suggestions.
-    
+
     The backtester supports different rebalancing frequencies (weekly, monthly, quarterly) and
     generates comprehensive performance reports including total returns, Sharpe ratio, and maximum drawdown.
     """
@@ -27,7 +27,7 @@ class RebalancingBacktester:
     def __init__(self, config: Dict[str, Any]):
         """
         Initialize the rebalancing backtester.
-        
+
         Args:
             config: Configuration dictionary containing target allocations and other settings
         """
@@ -44,11 +44,14 @@ class RebalancingBacktester:
         self.initial_capital = initial_capital
         self.portfolio_value_history = []
         self.trade_log = []
-        self.data = pd.DataFrame()
+        self.data: pd.DataFrame = pd.DataFrame()
         self.max_drawdown = 0.0
         self.peak_value = initial_capital
         self.executed_allocation = {}
         self.logger.debug("Backtester state reset.")
+
+    def _column(self, name: str) -> pd.Series:
+        return cast(pd.Series, self.data[name])
 
     def _pre_calculate_indicators(self, assets_to_calculate: List[str]):
         """
@@ -69,22 +72,22 @@ class RebalancingBacktester:
             if close_col in self.data.columns:
                 sma_long_len = long_term_settings.get("sma_long_window", 200)
                 self.data[f"{asset}_SMA_L_long"] = ta.sma(
-                    self.data[close_col], length=sma_long_len
+                    self._column(close_col), length=sma_long_len
                 )
                 sma_swing_len = swing_settings.get("sma_long_window", 30)
                 self.data[f"{asset}_SMA_L_swing"] = ta.sma(
-                    self.data[close_col], length=sma_swing_len
+                    self._column(close_col), length=sma_swing_len
                 )
                 self.data[f"{asset}_RSI"] = ta.rsi(
-                    self.data[close_col], length=rsi_period
+                    self._column(close_col), length=rsi_period
                 )
                 sr_window = 30
                 if high_col in self.data.columns and low_col in self.data.columns:
                     self.data[f"{asset}_Support"] = (
-                        self.data[low_col].rolling(window=sr_window).min()
+                        self._column(low_col).rolling(window=sr_window).min()
                     )
                     self.data[f"{asset}_Resistance"] = (
-                        self.data[high_col].rolling(window=sr_window).max()
+                        self._column(high_col).rolling(window=sr_window).max()
                     )
 
         self.data.ffill(inplace=True)
@@ -102,12 +105,12 @@ class RebalancingBacktester:
         cache_dir.mkdir(parents=True, exist_ok=True)
         symbols_str = ",".join(sorted(symbols))
         request_str = f"{symbols_str}_{period}"
-        request_hash = hashlib.md5(request_str.encode()).hexdigest()
+        request_hash = hashlib.sha256(request_str.encode()).hexdigest()
         cache_file = cache_dir / f"{request_hash}.pkl"
 
         if cache_file.exists():
             self.logger.info(f"Loading historical data from cache: {cache_file}")
-            self.data = pd.read_pickle(cache_file)
+            self.data = cast(pd.DataFrame, pd.read_pickle(cache_file))
             if self.data.empty:
                 self.logger.error("Cached data is empty. Refetching...")
             else:
@@ -119,12 +122,13 @@ class RebalancingBacktester:
         )
         tickers = [f"{s.upper()}-USD" for s in symbols]
         try:
-            self.data = yf.download(
+            downloaded = yf.download(
                 tickers, period=period, interval="1d", auto_adjust=True, timeout=60
             )
-            if self.data.empty:
+            if downloaded is None or downloaded.empty:
                 self.logger.error("yf.download returned no data.")
                 return False
+            self.data = cast(pd.DataFrame, downloaded)
 
             if len(symbols) > 1:
                 self.data.columns = [
@@ -146,7 +150,9 @@ class RebalancingBacktester:
             )
             return False
 
-        if "BTC_Close" not in self.data.columns or self.data["BTC_Close"].isna().all():
+        if "BTC_Close" not in self.data.columns or bool(
+            self._column("BTC_Close").isna().all()
+        ):
             self.logger.warning(
                 "Failed to fetch benchmark (BTC) data. Buy & Hold comparison might be inaccurate."
             )
@@ -174,9 +180,8 @@ class RebalancingBacktester:
         assets_to_backtest = []
         for asset in original_assets:
             close_col = f"{asset}_Close"
-            if (
-                close_col in self.data.columns
-                and not self.data[close_col].dropna().empty
+            if close_col in self.data.columns and not bool(
+                self._column(close_col).dropna().empty
             ):
                 assets_to_backtest.append(asset)
             else:
@@ -225,7 +230,7 @@ class RebalancingBacktester:
             frequency: Rebalancing frequency ("weekly", "monthly", "quarterly")
         """
         self.logger.info(
-            f"Starting {frequency} rebalancing simulation from {self.data.index[0].date()} to {self.data.index[-1].date()}..."
+            f"Starting {frequency} rebalancing simulation from {pd.Timestamp(cast(Any, self.data.index[0])).date()} to {pd.Timestamp(cast(Any, self.data.index[-1])).date()}..."
         )
 
         portfolio = {"USDT": self.initial_capital}
@@ -239,22 +244,25 @@ class RebalancingBacktester:
         frequency_map = {"weekly": "W", "monthly": "MS", "quarterly": "QS"}
 
         resample_rule = frequency_map.get(frequency, "MS")  # Default to monthly
-        rebalance_dates = self.data.resample(resample_rule).first().index
+        resampled = self.data.resample(resample_rule).first()
+        rebalance_dates = (
+            resampled.index if isinstance(resampled, pd.DataFrame) else pd.Index([])
+        )
 
         for date in rebalance_dates:
             if date not in self.data.index:
                 continue
 
-            current_prices = {
-                asset: self.data.loc[date, f"{asset}_Close"]
+            current_prices: Dict[str, float] = {
+                asset: float(cast(Any, self.data.loc[date, f"{asset}_Close"]))
                 for asset in target_allocation.keys()
                 if f"{asset}_Close" in self.data.columns
             }
 
-            current_value = portfolio["USDT"]
+            current_value = float(portfolio["USDT"])
             for asset, quantity in portfolio.items():
                 if asset != "USDT":
-                    current_value += quantity * current_prices.get(asset, 0)
+                    current_value += quantity * current_prices.get(asset, 0.0)
 
             if np.isnan(current_value):
                 current_value = self.initial_capital
@@ -262,7 +270,7 @@ class RebalancingBacktester:
             self.portfolio_value_history.append({"date": date, "value": current_value})
 
             self.peak_value = max(self.peak_value, current_value)
-            drawdown = (self.peak_value - current_value) / self.peak_value
+            drawdown = float((self.peak_value - current_value) / self.peak_value)
             self.max_drawdown = max(self.max_drawdown, drawdown)
 
             suggestions = get_backtest_rebalance_suggestions(
@@ -276,9 +284,9 @@ class RebalancingBacktester:
 
             if not suggestions.empty:
                 for index, suggestion_row in suggestions.iterrows():
-                    asset = suggestion_row["Symbol"]
-                    action = suggestion_row["Signal"]
-                    amount_usd = suggestion_row["action_usd_value"]
+                    asset = str(suggestion_row["Symbol"])
+                    action = str(suggestion_row["Signal"])
+                    amount_usd = float(cast(Any, suggestion_row["action_usd_value"]))
                     price = current_prices.get(asset)
 
                     # --- Use the min_price_threshold in the check ---
@@ -306,15 +314,15 @@ class RebalancingBacktester:
 
         # Final portfolio value update
         last_date = self.data.index[-1]
-        last_prices = {
-            asset: self.data.loc[last_date, f"{asset}_Close"]
+        last_prices: Dict[str, float] = {
+            asset: float(cast(Any, self.data.loc[last_date, f"{asset}_Close"]))
             for asset in target_allocation.keys()
             if f"{asset}_Close" in self.data.columns
         }
-        final_value = portfolio["USDT"]
+        final_value = float(portfolio["USDT"])
         for asset, quantity in portfolio.items():
             if asset != "USDT":
-                final_value += quantity * last_prices.get(asset, 0)
+                final_value += quantity * last_prices.get(asset, 0.0)
         self.portfolio_value_history.append({"date": last_date, "value": final_value})
 
         self.logger.info("Backtest completed.")
@@ -324,7 +332,9 @@ class RebalancingBacktester:
         Generates the final performance report and stores statistics in self.summary_stats.
         """
         if not self.portfolio_value_history or len(self.portfolio_value_history) < 2:
-            self.summary_stats = {"error": "Not enough backtest data to generate a report"}
+            self.summary_stats = {
+                "error": "Not enough backtest data to generate a report"
+            }
             return
 
         results_df = (
@@ -344,8 +354,10 @@ class RebalancingBacktester:
         buy_hold_returns = pd.Series(0.0, index=self.data.index)
         for asset, target_pct in self.executed_allocation.items():
             col = f"{asset}_Close"
-            if col in self.data.columns and not self.data[col].isnull().all():
-                asset_returns = self.data[col].pct_change().fillna(0)
+            if col in self.data.columns and not bool(self._column(col).isnull().all()):
+                asset_returns = cast(pd.Series, self._column(col).pct_change()).fillna(
+                    0
+                )
                 buy_hold_returns += asset_returns * target_pct
 
         buy_hold_equity = (1 + buy_hold_returns).cumprod() * self.initial_capital
@@ -355,7 +367,9 @@ class RebalancingBacktester:
             else 0
         )
 
-        strategy_returns_pct = results_df["value"].pct_change().fillna(0)
+        strategy_returns_pct = (
+            cast(pd.Series, results_df["value"]).pct_change().fillna(0)
+        )
         strategy_volatility = strategy_returns_pct.std() * np.sqrt(252)
         sharpe_ratio = (
             (strategy_returns_pct.mean() * 252) / strategy_volatility

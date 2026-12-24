@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import datetime
-from typing import List, Dict, Any, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple, cast
 
 import httpx
 import pandas as pd
@@ -22,11 +22,11 @@ from .exceptions import NetworkOperationError
 class PriceEnricher:
     """
     Takes raw transactions and enriches them with historical USD prices.
-    
+
     This class is responsible for fetching historical prices for crypto assets and
     fiat exchange rates to convert transaction values to USD. It uses CoinGecko for
     crypto prices and yfinance for fiat exchange rates, with caching to minimize API calls.
-    
+
     The enricher handles various transaction types including trades, deposits, withdrawals,
     and P2P buys, ensuring all transactions have accurate USD pricing for portfolio analysis.
     """
@@ -36,7 +36,7 @@ class PriceEnricher:
     ):
         """
         Initialize the price enricher.
-        
+
         Args:
             symbol_mapper: SymbolMapper instance for asset symbol normalization
             config: Configuration dictionary
@@ -85,7 +85,7 @@ class PriceEnricher:
         if price is not None:
             return price
 
-        price = self.disk_cache.get(cache_key)
+        price = cast(Optional[float], self.disk_cache.get(cache_key))
         if price is not None:
             self.price_cache[cache_key] = price
             return price
@@ -117,8 +117,8 @@ class PriceEnricher:
                 auto_adjust=True,
             )
 
-            if not data.empty:
-                if data.index.tz is None:
+            if data is not None and not data.empty:
+                if getattr(data.index, "tz", None) is None:
                     data = data.tz_localize("UTC")
 
                 price_or_series = data["Close"].asof(date)
@@ -130,8 +130,8 @@ class PriceEnricher:
                 else:
                     closest_price = price_or_series
 
-                if pd.notna(closest_price):
-                    rate = float(closest_price)
+                if closest_price is not None and bool(pd.notna(closest_price)):
+                    rate = float(cast(Any, closest_price))
 
         except Exception as e:
             self.logger.warning(
@@ -150,7 +150,9 @@ class PriceEnricher:
             or self.disk_cache.get(cache_key) is not None
         ):
             if self.price_cache.get(cache_key) is None:
-                self.price_cache[cache_key] = self.disk_cache.get(cache_key)
+                self.price_cache[cache_key] = cast(
+                    Optional[float], self.disk_cache.get(cache_key)
+                )
             return
 
         async with self.coingecko_semaphore:
@@ -257,15 +259,15 @@ class PriceEnricher:
             return {}
 
         prices: Dict[str, float] = {symbol: 0.0 for symbol in symbols}
-        ids_to_fetch = {
-            self.symbol_mappings.get(s.upper())
-            for s in symbols
-            if self.symbol_mappings.get(s.upper())
-        }
+        ids_to_fetch: set[str] = set()
+        for symbol in symbols:
+            coin_id = self.symbol_mappings.get(symbol.upper())
+            if isinstance(coin_id, str) and coin_id:
+                ids_to_fetch.add(coin_id)
         if not ids_to_fetch:
             return prices
 
-        ids_string = ",".join(list(ids_to_fetch))
+        ids_string = ",".join(sorted(ids_to_fetch))
         url = f"{self.coingecko_config.get('base_url')}/simple/price"
 
         params = {"ids": ids_string, "vs_currencies": "usd"}

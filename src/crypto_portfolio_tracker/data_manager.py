@@ -7,7 +7,7 @@ import datetime
 import json
 import logging
 import math
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, cast
 
 import pandas as pd
 
@@ -36,8 +36,13 @@ class DataManager:
         self.db_manager = db_manager
 
     def _make_tx_hash(
-        self, source: str, batch_id: str, symbol: str, side: str,
-        ts: datetime.datetime, order: Optional[dict] = None
+        self,
+        source: str,
+        batch_id: str,
+        symbol: str,
+        side: str,
+        ts: datetime.datetime,
+        order: Optional[dict] = None,
     ) -> str:
         """Generate a unique transaction hash for deduplication."""
         symbol_upper = symbol.upper()
@@ -46,7 +51,9 @@ class DataManager:
             order_id = str(order.get("orderId", ""))
 
         # Create hash from source:batch_id:symbol:side:timestamp_ms[:order_id]
-        base_hash = f"{source}:{batch_id}:{symbol_upper}:{side}:{int(ts.timestamp() * 1000)}"
+        base_hash = (
+            f"{source}:{batch_id}:{symbol_upper}:{side}:{int(ts.timestamp() * 1000)}"
+        )
         if order_id:
             base_hash += f":{order_id}"
 
@@ -80,7 +87,9 @@ class DataManager:
             error: Optional error message if trade failed
         """
         if not self.db_manager:
-            self.logger.error("Database manager not available for recording transaction")
+            self.logger.error(
+                "Database manager not available for recording transaction"
+            )
             return
 
         try:
@@ -123,7 +132,9 @@ class DataManager:
             }
 
             self.db_manager.bulk_insert_transactions([tx])
-            self.logger.debug(f"Recorded {side} transaction for {symbol}: {quantity} @ ${price_usd}")
+            self.logger.debug(
+                f"Recorded {side} transaction for {symbol}: {quantity} @ ${price_usd}"
+            )
 
         except Exception as e:
             self.logger.error(f"Failed to record trade transaction: {e}", exc_info=True)
@@ -150,11 +161,13 @@ class DataManager:
             self.logger.debug(f"Calculating FIFO for {symbol}...")
 
             group_df_copy = group_df.copy()
-            group_df_copy["price_usd"] = pd.to_numeric(
-                group_df_copy["price_usd"], errors="coerce"
+            group_df_copy["price_usd"] = cast(
+                pd.Series,
+                pd.to_numeric(group_df_copy["price_usd"], errors="coerce"),
             ).fillna(0.0)
-            group_df_copy["quantity"] = pd.to_numeric(
-                group_df_copy["quantity"], errors="coerce"
+            group_df_copy["quantity"] = cast(
+                pd.Series,
+                pd.to_numeric(group_df_copy["quantity"], errors="coerce"),
             ).fillna(0.0)
             group_df_copy["timestamp"] = pd.to_datetime(
                 group_df_copy["timestamp"], errors="coerce"
@@ -185,12 +198,20 @@ class DataManager:
             # zero so a fully sold asset cannot survive a later refresh. An
             # unmatched disposal is incomplete history, not proof a manually
             # imported holding was sold.
-            acquisition_qty = cost_basis_tx_df.loc[
-                cost_basis_tx_df["type"].isin(["BUY", "DEPOSIT"]), "quantity"
-            ].clip(lower=0).sum()
-            disposal_qty = cost_basis_tx_df.loc[
-                cost_basis_tx_df["type"].isin(["SELL", "WITHDRAWAL"]), "quantity"
-            ].clip(lower=0).sum()
+            acquisition_qty = (
+                cost_basis_tx_df.loc[
+                    cost_basis_tx_df["type"].isin(["BUY", "DEPOSIT"]), "quantity"
+                ]
+                .clip(lower=0)
+                .sum()
+            )
+            disposal_qty = (
+                cost_basis_tx_df.loc[
+                    cost_basis_tx_df["type"].isin(["SELL", "WITHDRAWAL"]), "quantity"
+                ]
+                .clip(lower=0)
+                .sum()
+            )
             if (
                 cost_basis_qty <= 0
                 and acquisition_qty > 0

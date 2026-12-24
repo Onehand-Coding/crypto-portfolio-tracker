@@ -7,7 +7,7 @@ Handles creating charts and graphs for portfolio analysis.
 import io
 import logging
 from pathlib import Path
-from typing import Dict, Any, Optional, Union
+from typing import Dict, Any, Optional, cast
 from datetime import datetime
 
 import pandas as pd
@@ -21,7 +21,7 @@ import matplotlib.patheffects as path_effects
 class Visualizer:
     """
     Manages creation of portfolio visualizations with unified styling.
-    
+
     This class provides methods to create various charts and graphs for portfolio analysis,
     including allocation pie charts, performance comparisons, and value history charts.
     It supports both static matplotlib charts and interactive plotly charts for web UI.
@@ -30,7 +30,7 @@ class Visualizer:
     def __init__(self, config: Dict[str, Any]):
         """
         Initialize the visualizer.
-        
+
         Args:
             config: Configuration dictionary containing visualization settings
         """
@@ -152,7 +152,7 @@ class Visualizer:
 
             return my_autopct
 
-        wedges, texts, autotexts = ax.pie(
+        pie_result: Any = ax.pie(
             data,
             autopct=make_autopct(data),
             startangle=90,
@@ -165,6 +165,7 @@ class Visualizer:
             },  # Larger, bold white text
             labeldistance=1.1,  # Move labels further from pie
         )
+        wedges, texts, autotexts = pie_result
 
         # Set title with larger font
         ax.set_title(
@@ -194,16 +195,16 @@ class Visualizer:
         for autotext in autotexts:
             autotext.set_color("white")
             autotext.set_fontsize(16)
-            autotext.set_weight("bold")
+            autotext.set_fontweight("bold")
             # Add subtle outline for better readability
             autotext.set_path_effects(
-                [plt.matplotlib.patheffects.withStroke(linewidth=3, foreground="black")]
+                [path_effects.withStroke(linewidth=3, foreground="black")]
             )
 
         # Make slice labels more readable
         for text in texts:
             text.set_fontsize(14)
-            text.set_weight("bold")
+            text.set_fontweight("bold")
             text.set_color("black")
 
         ax.axis("equal")
@@ -311,7 +312,7 @@ class Visualizer:
 
             return fig
 
-    def create_allocation_comparison_bar(
+    def _create_allocation_comparison_bar_simple(
         self,
         holdings_df: pd.DataFrame,
         target_allocation: Dict[str, float],
@@ -368,7 +369,9 @@ class Visualizer:
             self.logger.warning("Cannot create P/L bar: No P/L data.")
             return None
 
-        data = holdings_df.set_index("symbol")["unrealized_pl_usd"].sort_values()
+        data = cast(
+            pd.Series, holdings_df.set_index("symbol")["unrealized_pl_usd"]
+        ).sort_values()
         colors = [
             self.colors["danger"] if x < 0 else self.colors["success"] for x in data
         ]
@@ -548,7 +551,7 @@ class Visualizer:
         # Add value labels on top of bars
         for container in ax.containers:
             ax.bar_label(
-                container,
+                cast(Any, container),
                 fmt="%.1f%%",
                 fontsize=10,
                 weight="bold",
@@ -642,7 +645,9 @@ class Visualizer:
         if holdings_df.empty or "unrealized_pl_usd" not in holdings_df.columns:
             return go.Figure()
 
-        data = holdings_df.set_index("symbol")["unrealized_pl_usd"].sort_values()
+        data = cast(
+            pd.Series, holdings_df.set_index("symbol")["unrealized_pl_usd"]
+        ).sort_values()
         colors = [
             self.colors["danger"] if x < 0 else self.colors["success"] for x in data
         ]
@@ -820,7 +825,11 @@ class Visualizer:
     ) -> Optional[bytes]:
         """Get chart as bytes for download."""
         holdings_df = data.get("holdings_df")
+        if not isinstance(holdings_df, pd.DataFrame):
+            holdings_df = pd.DataFrame()
         snapshots_df = data.get("snapshots_df")
+        if not isinstance(snapshots_df, pd.DataFrame):
+            snapshots_df = pd.DataFrame()
         target_allocation = data.get("target_allocation", {})
 
         if chart_type == "allocation_pie":

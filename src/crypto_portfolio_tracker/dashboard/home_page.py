@@ -1,9 +1,11 @@
 import json
 from pathlib import Path
 from datetime import datetime
+from typing import cast
 
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 
 from crypto_portfolio_tracker.visualizations import Visualizer
 from crypto_portfolio_tracker.dashboard import utils as ui_utils
@@ -21,10 +23,10 @@ from crypto_portfolio_tracker.utils import (
 def _display_metrics(metrics):
     """
     Displays key portfolio metrics in a professional grid layout using st.metric.
-    
+
     This function renders various portfolio metrics including wallet values, holdings,
     and balance summaries in a structured layout using Streamlit components.
-    
+
     Args:
         metrics (dict): Dictionary containing portfolio metrics data from the tracker
     """
@@ -127,7 +129,9 @@ def _display_metrics(metrics):
             non_zero_futures = futures_df[futures_df["balance"] > 1e-8]
 
             if not non_zero_futures.empty:
-                futures_display = non_zero_futures[["asset", "balance"]].copy()
+                futures_display = cast(
+                    pd.DataFrame, non_zero_futures[["asset", "balance"]].copy()
+                )
                 futures_display = futures_display.rename(
                     columns={"asset": "Asset", "balance": "Balance"}
                 )
@@ -154,7 +158,9 @@ def _display_metrics(metrics):
             non_zero_funding = funding_df[funding_df["free"] > 1e-8]
 
             if not non_zero_funding.empty:
-                funding_display = non_zero_funding[["asset", "free"]].copy()
+                funding_display = cast(
+                    pd.DataFrame, non_zero_funding[["asset", "free"]].copy()
+                )
                 funding_display = funding_display.rename(
                     columns={"asset": "Asset", "free": "Balance"}
                 )
@@ -175,7 +181,7 @@ def render_home_page(dashboard):
     tracker = dashboard.initialize_tracker()
 
     # Initialize page state - home page doesn't need specific keys cleared
-    ui_utils.initialize_page_state('home')
+    ui_utils.initialize_page_state("home")
 
     st.markdown("## 🏠 Home")
 
@@ -375,21 +381,25 @@ def render_home_page(dashboard):
 
         # --- FIFO Metrics for Tax Reporting ---
         st.markdown("#### 📊 FIFO Accounting Metrics (Tax Reporting)")
-        st.caption("These metrics are based on First-In, First-Out (FIFO) cost basis and are relevant for tax purposes.")
+        st.caption(
+            "These metrics are based on First-In, First-Out (FIFO) cost basis and are relevant for tax purposes."
+        )
 
         col1, col2 = st.columns(2)
         with col1:
             st.metric(
                 label="Total Cost Basis (FIFO)",
                 value=format_usd(metrics.get("total_cost_basis_usd", 0)),
-                help="Total cost basis of current holdings calculated using FIFO method."
+                help="Total cost basis of current holdings calculated using FIFO method.",
             )
         with col2:
             st.metric(
                 label="Unrealized P/L (FIFO)",
                 value=format_usd(metrics.get("crypto_only_unrealized_pl_usd", 0)),
-                delta=format_percent(metrics.get("crypto_only_unrealized_pl_percent", 0)),
-                help="Unrealized profit/loss based on FIFO cost basis (excludes stablecoins)."
+                delta=format_percent(
+                    metrics.get("crypto_only_unrealized_pl_percent", 0)
+                ),
+                help="Unrealized profit/loss based on FIFO cost basis (excludes stablecoins).",
             )
 
         st.markdown("---")
@@ -567,7 +577,7 @@ def render_home_page(dashboard):
                     elif selected_file.endswith(".html"):
                         with open(file_path, "r", encoding="utf-8") as f:
                             html = f.read()
-                        st.components.v1.html(html, height=600, scrolling=True)
+                        components.html(html, height=600, scrolling=True)
                     elif selected_file.endswith(".json"):
                         with open(file_path, "r", encoding="utf-8") as f:
                             data = json.load(f)

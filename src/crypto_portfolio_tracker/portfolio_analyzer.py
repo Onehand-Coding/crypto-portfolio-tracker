@@ -6,7 +6,7 @@ Moved from CryptoPortfolioTracker to separate concerns.
 import asyncio
 import logging
 import datetime
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, cast
 
 import pandas as pd
 
@@ -23,9 +23,17 @@ class PortfolioAnalyzer:
     - Core portfolio rebalancing suggestions
     """
 
-    def __init__(self, config: Dict[str, Any], db_manager, binance_client=None,
-                 fetcher=None, enricher=None, offline_mode: bool = False, config_manager=None,
-                 data_synchronizer=None):
+    def __init__(
+        self,
+        config: Dict[str, Any],
+        db_manager,
+        binance_client=None,
+        fetcher=None,
+        enricher=None,
+        offline_mode: bool = False,
+        config_manager=None,
+        data_synchronizer=None,
+    ):
         """
         Initialize PortfolioAnalyzer with necessary dependencies.
 
@@ -69,19 +77,32 @@ class PortfolioAnalyzer:
         net_invested = 0.0
 
         # Sum inflows (P2P buys - buying crypto with fiat)
-        p2p_buy_transactions = transactions_df[transactions_df['source'] == 'Binance P2P Buy']
+        p2p_buy_transactions = transactions_df[
+            transactions_df["source"] == "Binance P2P Buy"
+        ]
         if not p2p_buy_transactions.empty:
-            net_invested += (p2p_buy_transactions['quantity'] * p2p_buy_transactions['price_usd']).sum()
+            net_invested += (
+                p2p_buy_transactions["quantity"] * p2p_buy_transactions["price_usd"]
+            ).sum()
 
         # Subtract outflows (withdrawals - crypto leaving Binance)
-        withdrawal_transactions = transactions_df[transactions_df['type'] == 'WITHDRAWAL']
+        withdrawal_transactions = transactions_df[
+            transactions_df["type"] == "WITHDRAWAL"
+        ]
         if not withdrawal_transactions.empty:
-            net_invested -= (withdrawal_transactions['quantity'] * withdrawal_transactions['price_usd']).sum()
+            net_invested -= (
+                withdrawal_transactions["quantity"]
+                * withdrawal_transactions["price_usd"]
+            ).sum()
 
         # Subtract outflows (P2P sells - cashing out crypto to fiat)
-        p2p_sell_transactions = transactions_df[transactions_df['source'] == 'Binance P2P Sell']
+        p2p_sell_transactions = transactions_df[
+            transactions_df["source"] == "Binance P2P Sell"
+        ]
         if not p2p_sell_transactions.empty:
-            net_invested -= (p2p_sell_transactions['quantity'] * p2p_sell_transactions['price_usd']).sum()
+            net_invested -= (
+                p2p_sell_transactions["quantity"] * p2p_sell_transactions["price_usd"]
+            ).sum()
 
         self.logger.info(f"Calculated NET invested capital: ${net_invested:,.2f}")
         return float(net_invested)
@@ -125,7 +146,12 @@ class PortfolioAnalyzer:
             # Get core holdings if not provided
             if core_holdings_df is None:
                 metrics = await self.calculate_portfolio_metrics()
-                core_holdings_df = metrics.get("core_holdings_df", pd.DataFrame())
+                candidate_df = metrics.get("core_holdings_df")
+                core_holdings_df = (
+                    candidate_df
+                    if isinstance(candidate_df, pd.DataFrame)
+                    else pd.DataFrame()
+                )
 
                 if core_holdings_df.empty:
                     self.logger.info(
@@ -183,7 +209,11 @@ class PortfolioAnalyzer:
         analyzer = CryptoTrendAnalyzer(
             config=self.config, binance_client=self.binance_client
         )
-        live_balances_df = await asyncio.to_thread(self.fetcher.fetch_binance_balances)
+        fetcher = self.fetcher
+        if fetcher is None:
+            self.logger.error("Binance fetcher not available. Cannot rebalance.")
+            return None
+        live_balances_df = await asyncio.to_thread(fetcher.fetch_binance_balances)
         if live_balances_df.empty:
             self.logger.error("Could not fetch live balances. Cannot rebalance.")
             return None
@@ -201,7 +231,9 @@ class PortfolioAnalyzer:
                 # Fallback to the enricher if data synchronizer fails
                 if self.enricher:
                     try:
-                        prices = await self.enricher.get_current_prices(list(live_balances_df["symbol"].unique()))
+                        prices = await self.enricher.get_current_prices(
+                            list(live_balances_df["symbol"].unique())
+                        )
                         # Ensure USDT has a price of $1.0 if it's in our symbols
                         if "USDT" in prices:
                             prices["USDT"] = 1.0
@@ -220,7 +252,9 @@ class PortfolioAnalyzer:
             # Fallback to the enricher if data synchronizer is not available
             if self.enricher:
                 try:
-                    prices = await self.enricher.get_current_prices(list(live_balances_df["symbol"].unique()))
+                    prices = await self.enricher.get_current_prices(
+                        list(live_balances_df["symbol"].unique())
+                    )
                     # Ensure USDT has a price of $1.0 if it's in our symbols
                     if "USDT" in prices:
                         prices["USDT"] = 1.0
@@ -292,27 +326,32 @@ class PortfolioAnalyzer:
                 other_holdings_df = holdings_df[~holdings_df["is_core"]].copy()
             else:
                 holdings_df = pd.DataFrame(
-                    columns=[
-                        "symbol",
-                        "total_quantity",
-                        "spot_quantity",
-                        "earn_quantity",
-                        "value_usd",
-                        "average_cost_basis",
-                        "cost_basis_total",
-                    ]
+                    columns=pd.Index(
+                        [
+                            "symbol",
+                            "total_quantity",
+                            "spot_quantity",
+                            "earn_quantity",
+                            "value_usd",
+                            "average_cost_basis",
+                            "cost_basis_total",
+                        ]
+                    )
                 )
                 core_holdings_df = holdings_df.copy()
                 other_holdings_df = holdings_df.copy()
 
+            offline_cost_basis = 0.0
+            if not holdings_df.empty:
+                cost_basis_col = holdings_df.get("cost_basis_total")
+                if isinstance(cost_basis_col, pd.Series):
+                    offline_cost_basis = float(cost_basis_col.sum())
             metrics = {
                 "total_value_usd": 0.0,
                 "spot_earn_value_usd": 0.0,
                 "futures_value_usd": 0.0,
                 "funding_value_usd": 0.0,
-                "total_cost_basis_usd": holdings_df.get(
-                    "cost_basis_total", pd.Series(dtype=float)
-                ).sum()
+                "total_cost_basis_usd": offline_cost_basis
                 if not holdings_df.empty
                 else 0.0,
                 "unrealized_pl_usd": 0.0,
@@ -331,29 +370,35 @@ class PortfolioAnalyzer:
             return metrics
 
         # 1. Calculate Spot + Earn Value
-        total_balances_api_df = (await asyncio.to_thread(
-            self.fetcher.fetch_binance_balances
-        )).rename(
-            columns={"quantity": "total_quantity_api"}
-        )
-        earn_balances_df = pd.DataFrame(columns=["symbol", "earn_quantity"])
-        if not getattr(self, 'config_manager', None) or not self.config_manager.is_testnet_mode:
+        fetcher = self.fetcher
+        if fetcher is None:
+            raise RuntimeError("Binance fetcher not available for metrics calculation")
+        enricher = self.enricher
+        if enricher is None:
+            raise RuntimeError("Price enricher not available for metrics calculation")
+        config_manager = self.config_manager
+        total_balances_api_df = (
+            await asyncio.to_thread(fetcher.fetch_binance_balances)
+        ).rename(columns={"quantity": "total_quantity_api"})
+        earn_balances_df = pd.DataFrame(columns=pd.Index(["symbol", "earn_quantity"]))
+        if config_manager is None or not config_manager.is_testnet_mode:
             earn_dict = await asyncio.to_thread(
-                self.fetcher.fetch_simple_earn_balances, total_balances_api_df
+                fetcher.fetch_simple_earn_balances, total_balances_api_df
             )
             if earn_dict:
                 earn_balances_df = pd.DataFrame(
-                    list(earn_dict.items()), columns=["symbol", "earn_quantity"]
+                    list(earn_dict.items()),
+                    columns=pd.Index(["symbol", "earn_quantity"]),
                 )
 
         holdings_df = pd.merge(
             total_balances_api_df, earn_balances_df, on="symbol", how="outer"
         )
-        holdings_df["total_quantity_api"] = pd.to_numeric(
-            holdings_df["total_quantity_api"], errors="coerce"
+        holdings_df["total_quantity_api"] = cast(
+            pd.Series, pd.to_numeric(holdings_df["total_quantity_api"], errors="coerce")
         ).fillna(0)
-        holdings_df["earn_quantity"] = pd.to_numeric(
-            holdings_df["earn_quantity"], errors="coerce"
+        holdings_df["earn_quantity"] = cast(
+            pd.Series, pd.to_numeric(holdings_df["earn_quantity"], errors="coerce")
         ).fillna(0)
         holdings_df["total_quantity"] = holdings_df[
             ["total_quantity_api", "earn_quantity"]
@@ -376,14 +421,14 @@ class PortfolioAnalyzer:
                 )
             else:
                 holdings_df["average_cost_basis"] = 0.0
-            holdings_df["average_cost_basis"] = holdings_df[
-                "average_cost_basis"
-            ].fillna(0.0)
+            holdings_df["average_cost_basis"] = cast(
+                pd.Series, holdings_df["average_cost_basis"]
+            ).fillna(0.0)
 
-            prices = await self.enricher.get_current_prices(
-                holdings_df["symbol"].tolist()
+            prices = await enricher.get_current_prices(holdings_df["symbol"].tolist())
+            holdings_df["current_price"] = (
+                cast(pd.Series, holdings_df["symbol"]).map(prices).fillna(0.0)
             )
-            holdings_df["current_price"] = holdings_df["symbol"].map(prices).fillna(0.0)
             holdings_df["value_usd"] = (
                 holdings_df["total_quantity"] * holdings_df["current_price"]
             )
@@ -403,22 +448,24 @@ class PortfolioAnalyzer:
 
         else:
             holdings_df = pd.DataFrame(
-                columns=[
-                    "symbol",
-                    "total_quantity",
-                    "spot_quantity",
-                    "earn_quantity",
-                    "value_usd",
-                    "average_cost_basis",
-                    "cost_basis_total",
-                ]
+                columns=pd.Index(
+                    [
+                        "symbol",
+                        "total_quantity",
+                        "spot_quantity",
+                        "earn_quantity",
+                        "value_usd",
+                        "average_cost_basis",
+                        "cost_basis_total",
+                    ]
+                )
             )
 
         # 2. Calculate Futures Value
         futures_value = 0
         futures_balances = []
-        if not getattr(self, 'config_manager', None) or not self.config_manager.is_testnet_mode:
-            futures_balances = await asyncio.to_thread(self.fetcher.fetch_futures_balance)
+        if config_manager is None or not config_manager.is_testnet_mode:
+            futures_balances = await asyncio.to_thread(fetcher.fetch_futures_balance)
         for item in futures_balances:
             if item.get("asset") == "USDT":
                 futures_value += float(item.get("balance", 0.0))
@@ -426,9 +473,9 @@ class PortfolioAnalyzer:
         # 3. Calculate Funding Wallet Value
         funding_value = 0
         funding_balances_raw = []
-        if not getattr(self, 'config_manager', None) or not self.config_manager.is_testnet_mode:
+        if config_manager is None or not config_manager.is_testnet_mode:
             funding_balances_raw = await asyncio.to_thread(
-                self.fetcher.fetch_funding_balance
+                fetcher.fetch_funding_balance
             )
         funding_balances = [
             b for b in funding_balances_raw if float(b.get("free", 0.0)) > 1e-8
@@ -436,7 +483,7 @@ class PortfolioAnalyzer:
 
         if funding_balances:
             funding_assets = [b["asset"] for b in funding_balances]
-            funding_prices = await self.enricher.get_current_prices(funding_assets)
+            funding_prices = await enricher.get_current_prices(funding_assets)
             for item in funding_balances:
                 asset = item["asset"]
                 price = funding_prices.get(asset, 0.0)
@@ -455,7 +502,9 @@ class PortfolioAnalyzer:
             holdings_df["allocation"] = 0
 
         target_symbols = list(self.config.get("target_allocation", {}).keys())
-        holdings_df["is_core"] = holdings_df["symbol"].isin(target_symbols)
+        holdings_df["is_core"] = cast(pd.Series, holdings_df["symbol"]).isin(
+            target_symbols
+        )
         core_holdings_df = holdings_df[holdings_df["is_core"]].copy()
         other_holdings_df = holdings_df[~holdings_df["is_core"]].copy()
 
@@ -468,16 +517,30 @@ class PortfolioAnalyzer:
             core_holdings_df["core_allocation"] = 0
 
         # Get stablecoin symbols from configuration
-        stablecoin_symbols = self.config.get("portfolio", {}).get("stablecoin_symbols", [])
-        
+        stablecoin_symbols = self.config.get("portfolio", {}).get(
+            "stablecoin_symbols", []
+        )
+
         # Calculate crypto-only value (excluding stablecoins) for more intuitive P/L calculation
-        crypto_holdings_df = holdings_df[~holdings_df["symbol"].isin(stablecoin_symbols)]
-        crypto_only_value = crypto_holdings_df["value_usd"].sum() if not crypto_holdings_df.empty else 0.0
+        crypto_holdings_df = cast(
+            pd.DataFrame,
+            holdings_df[
+                ~cast(pd.Series, holdings_df["symbol"]).isin(stablecoin_symbols)
+            ],
+        )
+        crypto_only_value = (
+            float(cast(pd.Series, crypto_holdings_df["value_usd"]).sum())
+            if not crypto_holdings_df.empty
+            else 0.0
+        )
 
         # Calculate wallet-agnostic total cost basis (all holdings regardless of wallet)
         all_holdings_cost_basis = self.db_manager.get_holdings()
         if not all_holdings_cost_basis.empty:
-            total_cost_basis = (all_holdings_cost_basis["quantity"] * all_holdings_cost_basis["average_cost_basis"]).sum()
+            total_cost_basis = (
+                all_holdings_cost_basis["quantity"]
+                * all_holdings_cost_basis["average_cost_basis"]
+            ).sum()
         else:
             total_cost_basis = 0.0
 
@@ -486,11 +549,13 @@ class PortfolioAnalyzer:
         total_pl_percent = (
             (total_pl_usd / total_cost_basis * 100) if total_cost_basis > 0 else 0.0
         )
-        
+
         # Calculate crypto-only unrealized P/L (excluding stablecoins) for more intuitive performance metric
         crypto_only_pl_usd = crypto_only_value - total_cost_basis
         crypto_only_pl_percent = (
-            (crypto_only_pl_usd / total_cost_basis * 100) if total_cost_basis > 0 else 0.0
+            (crypto_only_pl_usd / total_cost_basis * 100)
+            if total_cost_basis > 0
+            else 0.0
         )
         total_invested = self.calculate_total_invested_capital()
 

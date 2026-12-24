@@ -115,9 +115,11 @@ def render_settings_page(dashboard):
 
                 with st.expander("💰 Profit Taking Configuration", expanded=False):
                     profit_config = config.get("profit_taking", {})
-                    
+
                     # Min opportunity score
-                    min_opportunity_score = profit_config.get("min_opportunity_score", 60)
+                    min_opportunity_score = profit_config.get(
+                        "min_opportunity_score", 60
+                    )
                     new_min_opportunity_score = st.number_input(
                         "⭐ Minimum Opportunity Score",
                         min_value=0,
@@ -126,9 +128,11 @@ def render_settings_page(dashboard):
                         step=1,
                         help="⭐ Minimum opportunity score (0-100) required to trigger profit-taking.",
                     )
-                    
+
                     # Min unrealized gain percentage
-                    min_unrealized_gain_pct = profit_config.get("min_unrealized_gain_pct", 15.0)
+                    min_unrealized_gain_pct = profit_config.get(
+                        "min_unrealized_gain_pct", 15.0
+                    )
                     new_min_unrealized_gain_pct = st.number_input(
                         "📈 Minimum Unrealized Gain (%)",
                         min_value=0.0,
@@ -137,9 +141,11 @@ def render_settings_page(dashboard):
                         step=0.5,
                         help="📈 Minimum unrealized gain percentage required for profit-taking.",
                     )
-                    
+
                     # Min unrealized gain USD
-                    min_unrealized_gain_usd = profit_config.get("min_unrealized_gain_usd", 10.0)
+                    min_unrealized_gain_usd = profit_config.get(
+                        "min_unrealized_gain_usd", 10.0
+                    )
                     new_min_unrealized_gain_usd = st.number_input(
                         "💵 Minimum Unrealized Gain (USD)",
                         min_value=0.0,
@@ -148,7 +154,7 @@ def render_settings_page(dashboard):
                         step=1.0,
                         help="💵 Minimum unrealized gain in USD required for profit-taking.",
                     )
-                    
+
                     col_max_take, col_default_take = st.columns(2)
                     with col_max_take:
                         # Max gain take percentage
@@ -161,10 +167,12 @@ def render_settings_page(dashboard):
                             step=1,
                             help="📊 Maximum percentage of gains that can be taken in one profit-taking action.",
                         )
-                    
+
                     with col_default_take:
                         # Default take percentage
-                        default_take_percentage = profit_config.get("default_take_percentage", 30)
+                        default_take_percentage = profit_config.get(
+                            "default_take_percentage", 30
+                        )
                         new_default_take_percentage = st.number_input(
                             "🎯 Default Take (%)",
                             min_value=1,
@@ -214,7 +222,7 @@ def render_settings_page(dashboard):
                         config["portfolio"]["live_trading_enabled"] = new_live
                         config["portfolio"]["testnet_mode"] = new_testnet
                         config["portfolio"]["p2p_fiat_currency"] = (
-                            new_p2p_fiat.strip().upper()
+                            str(new_p2p_fiat or "").strip().upper()
                         )
                         config["portfolio"]["crypto_quotes"] = [
                             s.strip().upper()
@@ -226,19 +234,29 @@ def render_settings_page(dashboard):
                             for s in new_stablecoins.split(",")
                             if s.strip()
                         ]
-                        
+
                         # Initialize profit_taking config if it doesn't exist
                         if "profit_taking" not in config:
                             config["profit_taking"] = {}
-                        
+
                         # Update profit taking settings
                         config["profit_taking"]["enabled"] = new_profit_taking
-                        config["profit_taking"]["min_opportunity_score"] = new_min_opportunity_score
-                        config["profit_taking"]["min_unrealized_gain_pct"] = new_min_unrealized_gain_pct
-                        config["profit_taking"]["min_unrealized_gain_usd"] = new_min_unrealized_gain_usd
-                        config["profit_taking"]["max_gain_take_pct"] = new_max_gain_take_pct
-                        config["profit_taking"]["default_take_percentage"] = new_default_take_percentage
-                        
+                        config["profit_taking"]["min_opportunity_score"] = (
+                            new_min_opportunity_score
+                        )
+                        config["profit_taking"]["min_unrealized_gain_pct"] = (
+                            new_min_unrealized_gain_pct
+                        )
+                        config["profit_taking"]["min_unrealized_gain_usd"] = (
+                            new_min_unrealized_gain_usd
+                        )
+                        config["profit_taking"]["max_gain_take_pct"] = (
+                            new_max_gain_take_pct
+                        )
+                        config["profit_taking"]["default_take_percentage"] = (
+                            new_default_take_percentage
+                        )
+
                         # Save and Reload
                         dashboard.config_manager.save_config()
                         dashboard.reload()
@@ -462,6 +480,8 @@ def render_settings_page(dashboard):
                 ):
                     try:
                         # Validate log file path
+                        if not new_log_path:
+                            raise ValueError("Log file path cannot be empty")
                         log_path_obj = Path(new_log_path).parent
                         log_path_obj.mkdir(parents=True, exist_ok=True)
                         if not os.access(log_path_obj, os.W_OK):
@@ -594,7 +614,7 @@ def render_settings_page(dashboard):
                                 )
 
                             timeframe_settings[timeframe] = {
-                                "period": new_period.strip(),
+                                "period": str(new_period or "").strip(),
                                 "sma_short_window": new_sma_short,
                                 "sma_long_window": new_sma_long,
                             }

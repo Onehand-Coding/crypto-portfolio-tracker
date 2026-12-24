@@ -2,19 +2,20 @@
 Integration tests for API interactions.
 """
 
-import pytest
 import asyncio
 import threading
 import time
-import pandas as pd
-from unittest.mock import Mock, patch, AsyncMock
 from datetime import datetime, timezone
+from unittest.mock import Mock, patch
+
+import pandas as pd
+import pytest
 from diskcache import Cache
 
 from crypto_portfolio_tracker.binance_fetcher import BinanceFetcher
-from crypto_portfolio_tracker.price_enricher import PriceEnricher
 from crypto_portfolio_tracker.crypto_trend_analyzer import CryptoTrendAnalyzer
 from crypto_portfolio_tracker.exceptions import NetworkOperationError
+from crypto_portfolio_tracker.price_enricher import PriceEnricher
 
 
 class TestBinanceFetcher:
@@ -27,7 +28,7 @@ class TestBinanceFetcher:
         symbol_mapper = Mock()
         fetcher = BinanceFetcher(mock_binance_client, symbol_mapper, config)
         # Add client attribute that tests expect
-        fetcher.client = mock_binance_client
+        setattr(fetcher, "client", mock_binance_client)
         return fetcher
 
     def test_fetch_binance_balances(self, binance_fetcher):
@@ -253,10 +254,17 @@ class TestCryptoTrendAnalyzer:
     @pytest.mark.asyncio
     async def test_yfinance_fetch_does_not_block_event_loop(self, trend_analyzer):
         """A slow yfinance request must not stall API status polling."""
+
         def slow_download(*args, **kwargs):
             time.sleep(0.3)
             return pd.DataFrame(
-                {"Open": [100], "High": [105], "Low": [95], "Close": [102], "Volume": [1000]},
+                {
+                    "Open": [100],
+                    "High": [105],
+                    "Low": [95],
+                    "Close": [102],
+                    "Volume": [1000],
+                },
                 index=pd.date_range("2025-01-01", periods=1),
             )
 
@@ -274,11 +282,16 @@ class TestCryptoTrendAnalyzer:
         self, trend_analyzer
     ):
         """Flattening a single-ticker response must leave scalar OHLC columns."""
-        columns = pd.MultiIndex.from_tuples([
-            ("Close", "BTC-USD"), ("Close", "BTC-USD"),
-            ("High", "BTC-USD"), ("Low", "BTC-USD"),
-            ("Open", "BTC-USD"), ("Volume", "BTC-USD"),
-        ])
+        columns = pd.MultiIndex.from_tuples(
+            [
+                ("Close", "BTC-USD"),
+                ("Close", "BTC-USD"),
+                ("High", "BTC-USD"),
+                ("Low", "BTC-USD"),
+                ("Open", "BTC-USD"),
+                ("Volume", "BTC-USD"),
+            ]
+        )
         duplicate_data = pd.DataFrame(
             [[100, 101, 105, 95, 99, 1000]],
             columns=columns,
@@ -307,8 +320,13 @@ class TestCryptoTrendAnalyzer:
                 active -= 1
             price = 100 if tickers == "BTC-USD" else 200
             return pd.DataFrame(
-                {"Close": [price], "High": [price + 1], "Low": [price - 1],
-                 "Open": [price], "Volume": [1000]},
+                {
+                    "Close": [price],
+                    "High": [price + 1],
+                    "Low": [price - 1],
+                    "Open": [price],
+                    "Volume": [1000],
+                },
                 index=pd.date_range("2025-01-01", periods=1),
             )
 

@@ -11,33 +11,30 @@ The application supports both online and offline modes, with comprehensive
 error handling and logging throughout.
 """
 
-import re
-import json
-import copy
-import asyncio
-import logging
-import colorlog
 import argparse
-import inspect
-import pandas as pd
-from pathlib import Path
-from typing import Optional, Dict, Any, List, Callable, Tuple, Union
-
+import asyncio
+import copy
+import json
+import logging
+import re
 import warnings
-from enum import Enum
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import colorlog
+import pandas as pd
 
 warnings.filterwarnings("ignore", category=UserWarning, module="pandas_ta")
 
 # from . import trading_strategies
-from .portfolio_tracker import CryptoPortfolioTracker, ExecutionMode
+from . import __version__
 from .config import ConfigManager
-from .exceptions import NetworkOperationError, NetworkUnavailableError
-from .rebalancing_backtester import RebalancingBacktester
 
 # from .strategy_backtester import StrategyBacktester
 from .crypto_trend_analyzer import CryptoTrendAnalyzer
-from . import __version__
-
+from .exceptions import NetworkOperationError, NetworkUnavailableError
+from .portfolio_tracker import CryptoPortfolioTracker, ExecutionMode
+from .rebalancing_backtester import RebalancingBacktester
 
 logger = logging.getLogger(__name__)
 
@@ -565,7 +562,7 @@ async def view_trends(tracker: CryptoPortfolioTracker):
                     f"An error occurred during report generation for timeframe '{timeframe}': {e}",
                     exc_info=True,
                 )
-                print(f"❌ An unexpected error occurred. Please check the logs.")
+                print("❌ An unexpected error occurred. Please check the logs.")
 
             input("\n✅ Press Enter to continue...")
 
@@ -1139,7 +1136,7 @@ async def _restore_database_interactive(tracker: CryptoPortfolioTracker):
             selection_str = await loop.run_in_executor(
                 None,
                 input,
-                f"\nEnter the number of the backup to restore (or press Enter to cancel): ",
+                "\nEnter the number of the backup to restore (or press Enter to cancel): ",
             )
             selection_str = selection_str.strip()
             if not selection_str:
@@ -1820,7 +1817,7 @@ async def run_transfer_menu(tracker: CryptoPortfolioTracker):
             total_spot_value = 0.0
 
         # Display summary
-        print(f"\n💡 Summary:")
+        print("\n💡 Summary:")
         print(f"   Total Spot Wallet Value: ${total_spot_value:,.2f}")
         print(f"   USDT in Spot + Earn:    ${usdt_balances['spot_earn']:,.2f}")
         print(f"   USDT in Funding:        ${usdt_balances['funding']:,.2f}")
@@ -1859,8 +1856,8 @@ async def run_transfer_menu(tracker: CryptoPortfolioTracker):
                 print("❌ Invalid amount. Please enter a valid number.")
 
         # 3. Show what the transfer will accomplish
-        print(f"\n💡 Transfer Impact:")
-        print(f"   After transfer, you'll have:")
+        print("\n💡 Transfer Impact:")
+        print("   After transfer, you'll have:")
         print(
             f"   - ${usdt_balances['spot_earn'] + transfer_amount:,.2f} USDT in Spot + Earn"
         )
@@ -1872,9 +1869,9 @@ async def run_transfer_menu(tracker: CryptoPortfolioTracker):
         # 4. Confirmation
         print("\n" + "=" * 60)
         print(" PLEASE CONFIRM TRANSFER ")
-        print(f"   From:        Funding Wallet")
-        print(f"   To:          Spot Wallet")
-        print(f"   Asset:       USDT")
+        print("   From:        Funding Wallet")
+        print("   To:          Spot Wallet")
+        print("   Asset:       USDT")
         print(f"   Amount:      ${transfer_amount:,.2f}")
         print(f"   Live Mode:   {'YES' if is_live else 'NO'}")
         print("=" * 60)

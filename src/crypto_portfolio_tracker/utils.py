@@ -1,4 +1,6 @@
+import io
 import logging
+import math
 from collections import deque
 
 import pandas as pd
@@ -184,11 +186,15 @@ def calculate_fifo_realized_gains(transactions_df: pd.DataFrame) -> pd.DataFrame
 
             quantity = float(row["quantity"])
             price = float(row["price_usd"])
-            fee_usd = (
-                float(row.get("fee_usd", 0.0))
-                if not pd.isna(row.get("fee_usd", 0.0))
-                else 0.0
-            )
+            raw_fee = row.get("fee_usd", 0.0)
+            fee_usd = 0.0
+            if raw_fee is not None:
+                try:
+                    fee_usd = float(raw_fee)
+                except (ValueError, TypeError):
+                    fee_usd = 0.0
+                if math.isnan(fee_usd):
+                    fee_usd = 0.0
             date = pd.to_datetime(row["timestamp"])
             if tx_type in ["BUY", "DEPOSIT"]:
                 # Add to FIFO queue
@@ -272,7 +278,7 @@ def calculate_fifo_cost_basis(transactions_df: pd.DataFrame):
     )
     transactions_df = transactions_df.sort_values(by="timestamp").reset_index(drop=True)
 
-    if transactions_df["timestamp"].isna().any():
+    if bool(transactions_df["timestamp"].isna().any()):
         logger.warning(
             f"Found NaT timestamps for symbol {transactions_df['symbol'].iloc[0] if not transactions_df.empty else 'Unknown'} after coercion. Dropping these rows for FIFO."
         )
@@ -294,7 +300,8 @@ def calculate_fifo_cost_basis(transactions_df: pd.DataFrame):
             continue
 
         try:
-            quantity = float(row.get("quantity", 0.0))
+            raw_quantity = row.get("quantity", 0.0)
+            quantity = float(raw_quantity) if raw_quantity is not None else 0.0
         except (ValueError, TypeError):
             logger.warning(
                 f"Invalid quantity '{row.get('quantity')}' for tx {row.get('transaction_hash')}. Using 0.0."
@@ -309,15 +316,17 @@ def calculate_fifo_cost_basis(transactions_df: pd.DataFrame):
 
         price = row.get("price_usd")
 
-        fee_usd = row.get("fee_usd", 0.0)
-        if pd.isna(fee_usd) or not isinstance(fee_usd, (int, float)):
+        raw_fee = row.get("fee_usd", 0.0)
+        if raw_fee is None or (isinstance(raw_fee, float) and math.isnan(raw_fee)):
             logger.debug(
                 f"Invalid or missing fee_usd ('{row.get('fee_usd')}') for tx {row.get('transaction_hash')}. Using 0.0 for fee_usd."
             )
             fee_usd = 0.0
         else:
             try:
-                fee_usd = float(fee_usd)
+                fee_usd = float(raw_fee)
+                if math.isnan(fee_usd):
+                    fee_usd = 0.0
             except (ValueError, TypeError):
                 logger.warning(
                     f"Could not convert fee_usd '{row.get('fee_usd')}' to float for tx {row.get('transaction_hash')}. Using 0.0 for fee_usd."

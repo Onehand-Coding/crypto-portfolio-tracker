@@ -153,7 +153,9 @@ class DatabaseManager:
         target_version = 2  # <-- New target schema version
 
         if current_version < target_version:
-            self.logger.info(f"Upgrading database schema from version {current_version} to {target_version}")
+            self.logger.info(
+                f"Upgrading database schema from version {current_version} to {target_version}"
+            )
             self._apply_schema_updates(current_version, target_version)
         elif current_version > target_version:
             self.logger.warning(
@@ -161,14 +163,18 @@ class DatabaseManager:
                 f"This may cause compatibility issues."
             )
         else:
-            self.logger.debug(f"Database schema is up to date (version {current_version})")
+            self.logger.debug(
+                f"Database schema is up to date (version {current_version})"
+            )
 
     def _get_schema_version(self) -> int:
         """Get the current schema version from the database."""
         try:
             with self._get_connection() as conn:
                 cursor = conn.cursor()
-                cursor.execute("SELECT version FROM schema_version ORDER BY version DESC LIMIT 1")
+                cursor.execute(
+                    "SELECT version FROM schema_version ORDER BY version DESC LIMIT 1"
+                )
                 row = cursor.fetchone()
                 return row[0] if row else 0
         except sqlite3.Error:
@@ -180,11 +186,15 @@ class DatabaseManager:
                     cursor = conn.cursor()
                     cursor.execute("SELECT 1 FROM transactions LIMIT 1;")
                     # If transactions table exists, but schema_version doesn't, it's a pre-versioning schema
-                    self.logger.info("Transactions table exists, but schema_version table not found. Assuming schema version 1.")
+                    self.logger.info(
+                        "Transactions table exists, but schema_version table not found. Assuming schema version 1."
+                    )
                     return 1
             except sqlite3.Error:
                 # If transactions table also doesn't exist, it's a fresh database.
-                self.logger.info("No schema_version or transactions table found. Assuming fresh database (version 0).")
+                self.logger.info(
+                    "No schema_version or transactions table found. Assuming fresh database (version 0)."
+                )
                 return 0
 
     def _apply_schema_updates(self, from_version: int, to_version: int):
@@ -202,10 +212,12 @@ class DatabaseManager:
                 # After all migrations, update to the final target version
                 cursor.execute(
                     "INSERT OR REPLACE INTO schema_version (version) VALUES (?)",
-                    (to_version,)
+                    (to_version,),
                 )
                 conn.commit()
-                self.logger.info(f"Schema successfully updated from version {from_version} to {to_version}")
+                self.logger.info(
+                    f"Schema successfully updated from version {from_version} to {to_version}"
+                )
 
         except sqlite3.Error as e:
             self.logger.error(f"Error applying schema updates: {e}")
@@ -243,7 +255,9 @@ class DatabaseManager:
                 FOREIGN KEY (asset_id) REFERENCES assets (id)
             );"""
         cursor.execute(create_new_table_sql)
-        self.logger.info("Created new transactions table with updated CHECK constraint.")
+        self.logger.info(
+            "Created new transactions table with updated CHECK constraint."
+        )
 
         # 3. Copy data from the old table to the new table
         cursor.execute("""
@@ -258,7 +272,9 @@ class DatabaseManager:
         self.logger.info("Dropped old transactions table.")
 
         # 5. Recreate indexes
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_transactions_asset_timestamp ON transactions (asset_id, timestamp);")
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_transactions_asset_timestamp ON transactions (asset_id, timestamp);"
+        )
         self.logger.info("Recreated index on new transactions table.")
         self.logger.info("Schema v2 applied successfully.")
 
@@ -324,6 +340,11 @@ class DatabaseManager:
         data_to_insert = []
         for tx_dict in transactions:
             symbol = tx_dict.get("symbol")
+            if not isinstance(symbol, str) or not symbol:
+                self.logger.warning(
+                    f"Missing symbol for transaction {tx_dict.get('transaction_hash')}. Skipping."
+                )
+                continue
             asset_id = self.get_asset_id(symbol, create_if_missing=True)
             if asset_id is None:
                 self.logger.warning(
@@ -479,19 +500,20 @@ class DatabaseManager:
                 )  # Store as UTC
                 data_to_update = []
                 for _, row in holdings_data.iterrows():
+                    symbol = str(row["symbol"])
                     asset_id = self.get_asset_id(
-                        row["symbol"], create_if_missing=False
+                        symbol, create_if_missing=False
                     )  # Don't create if missing for holdings
                     if asset_id:
                         self.logger.debug(
-                            f"Preparing to update holding: Symbol={row['symbol']}, Qty={row['quantity']:.8f}, AvgCost={row['average_cost_basis']:.8f}"
+                            f"Preparing to update holding: Symbol={symbol}, Qty={row['quantity']:.8f}, AvgCost={row['average_cost_basis']:.8f}"
                         )
                         data_to_update.append(
                             (asset_id, row["quantity"], row["average_cost_basis"], now)
                         )
                     else:
                         self.logger.warning(
-                            f"Could not find asset_id for {row['symbol']} during holdings update. Skipping."
+                            f"Could not find asset_id for {symbol} during holdings update. Skipping."
                         )
 
                 if data_to_update:
@@ -520,7 +542,8 @@ class DatabaseManager:
         sql = "INSERT OR IGNORE INTO historical_prices (asset_id, date, price_usd) VALUES (?, ?, ?)"
         data_to_insert = []
         for _, row in prices_df.iterrows():
-            asset_id = self.get_asset_id(row["symbol"], create_if_missing=False)
+            symbol = str(row["symbol"])
+            asset_id = self.get_asset_id(symbol, create_if_missing=False)
             if asset_id:
                 try:
                     # Ensure date is correctly formatted as YYYY-MM-DD string
@@ -558,7 +581,7 @@ class DatabaseManager:
                 df = pd.read_sql_query(
                     query,
                     conn,
-                    params=(asset_id, start_date, end_date),
+                    params=[asset_id, start_date, end_date],
                     parse_dates=["date"],
                 )
                 df.set_index("date", inplace=True)
@@ -616,7 +639,7 @@ class DatabaseManager:
 
     def save_portfolio_snapshot(
         self,
-        timestamp: datetime,
+        timestamp: datetime.datetime,
         total_value: float,
         total_cost_basis: float,
         unrealized_pl: float,
@@ -800,7 +823,9 @@ class DatabaseManager:
         except sqlite3.Error as e:
             self.logger.error(f"Error cleaning up old data: {e}")
 
-    def backup_database(self, reason: str = "manual", force: bool = False) -> Optional[str]:
+    def backup_database(
+        self, reason: str = "manual", force: bool = False
+    ) -> Optional[str]:
         """
         Creates a timestamped backup of the current database file in the backup directory.
         Returns the path of the backup file on success, None on failure.
@@ -825,7 +850,9 @@ class DatabaseManager:
             backup_filename = f"{self.db_path.name}.{timestamp}.{reason_tag}.bak"
             backup_filepath = self.backup_dir / backup_filename
             shutil.copy2(self.db_path, backup_filepath)
-            self.logger.info(f"Successfully created database backup: {backup_filepath} (reason: {reason})")
+            self.logger.info(
+                f"Successfully created database backup: {backup_filepath} (reason: {reason})"
+            )
 
             # Clean up old backups if auto deletion is enabled
             if self.auto_delete_backups:
@@ -849,7 +876,7 @@ class DatabaseManager:
                 # Sort by modification time, oldest first
                 backup_files.sort(key=lambda p: p.stat().st_mtime)
                 # Remove oldest backups
-                for old_backup in backup_files[:-self.max_backups]:
+                for old_backup in backup_files[: -self.max_backups]:
                     old_backup.unlink()
                     self.logger.info(f"Removed old backup: {old_backup}")
         except Exception as e:

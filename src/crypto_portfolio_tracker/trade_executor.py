@@ -5,7 +5,7 @@ Moved from CryptoPortfolioTracker to separate concerns.
 
 import logging
 import uuid
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, cast
 
 from binance.client import Client
 from binance.exceptions import BinanceAPIException
@@ -61,12 +61,17 @@ class TradeExecutor:
             return None
 
         cache_key = f"filters_{symbol}"
-        cached_filters = self.yfinance_disk_cache.get(cache_key)
+        cached_filters = cast(
+            Optional[Dict[str, Any]], self.yfinance_disk_cache.get(cache_key)
+        )
         if cached_filters:
             return cached_filters
 
         try:
             self.logger.info(f"Fetching trading rules for {symbol}...")
+            if self.binance_client is None:
+                self.logger.error("No Binance client available for symbol filters")
+                return None
             symbol_info = self.binance_client.get_symbol_info(symbol)
             if not symbol_info:
                 return None
@@ -265,7 +270,12 @@ class TradeExecutor:
                 )
 
                 if is_live:
-                    order = self.binance_client.order_market_sell(
+                    client = self.binance_client
+                    if client is None:
+                        result.errors.append("No Binance client available")
+                        result.success = False
+                        continue
+                    order = client.order_market_sell(
                         symbol=trade_ticker, quantity=f"{adjusted_quantity:.8f}"
                     )
                     result.messages.append(
@@ -401,10 +411,11 @@ class TradeExecutor:
         for symbol in all_trade_symbols:
             try:
                 if self.binance_client:
-                    spot_bal = float(
-                        self.binance_client.get_asset_balance(asset=symbol).get(
-                            "free", 0.0
-                        )
+                    balance_data = self.binance_client.get_asset_balance(asset=symbol)
+                    spot_bal = (
+                        float(balance_data.get("free", 0.0))
+                        if balance_data is not None
+                        else 0.0
                     )
                 else:
                     spot_bal = 0.0

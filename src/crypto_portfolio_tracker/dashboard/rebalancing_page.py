@@ -1,16 +1,16 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime
 
 import pandas as pd
 import streamlit as st
 
 from crypto_portfolio_tracker.dashboard import utils as ui_utils
+from crypto_portfolio_tracker.dashboard.components import (
+    render_trading_status_banner,
+    render_transfer_widget,
+)
 from crypto_portfolio_tracker.portfolio_tracker import ExecutionMode
 from crypto_portfolio_tracker.profit_taking_logic import ProfitTakingAnalyzer
-from crypto_portfolio_tracker.dashboard.components import (
-    render_transfer_widget,
-    render_trading_status_banner,
-)
 
 
 def render_rebalancing_page(dashboard):

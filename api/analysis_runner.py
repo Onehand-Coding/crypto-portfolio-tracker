@@ -15,7 +15,7 @@ import copy
 import logging
 import re
 from pathlib import Path
-from typing import Awaitable, Callable, Optional
+from typing import Awaitable, Callable, Optional, cast
 
 import pandas as pd
 
@@ -102,7 +102,11 @@ _INDICATOR_TIMEFRAMES = {"long_term", "swing", "day"}
 def _write_indicators_cache(config_manager, payload) -> None:
     """Per-symbol cache file (the generic kind file cannot hold every coin)."""
     suffix = "testnet" if config_manager.is_testnet_mode else "live"
-    MetricsCache(Path("data") / "api_cache" / f"indicators_{payload['symbol']}_{payload['timeframe']}_{suffix}.json").write(payload)
+    MetricsCache(
+        Path("data")
+        / "api_cache"
+        / f"indicators_{payload['symbol']}_{payload['timeframe']}_{suffix}.json"
+    ).write(payload)
 
 
 async def _indicators(tracker, params=None) -> dict:
@@ -144,23 +148,31 @@ async def _indicators(tracker, params=None) -> dict:
     if not pd.api.types.is_datetime64_any_dtype(frame.index):
         raise ValueError(f"No datetime index for {symbol}.")
     frame = frame[~frame.index.duplicated(keep="first")]
-    frame = frame[~frame.index.isna()].sort_index().tail(500)
+    frame = cast(pd.DataFrame, frame[~frame.index.isna()]).sort_index().tail(500)
 
     short_len = settings.get("sma_short_window")
     long_len = settings.get("sma_long_window")
     rsi_col = f"RSI_{analyzer.rsi_period}"
     points = []
     for stamp, row in frame.iterrows():
-        points.append({
-            "date": str(stamp.date()) if hasattr(stamp, "date") else str(stamp),
-            "close": _num_or_none(row.get("Close")),
-            "sma_short": _num_or_none(row.get(f"SMA_{short_len}")) if short_len else None,
-            "sma_long": _num_or_none(row.get(f"SMA_{long_len}")) if long_len else None,
-            "rsi": _num_or_none(row.get(rsi_col)),
-            "macd": _num_or_none(row.get("MACD_12_26_9")),
-            "macd_signal": _num_or_none(row.get("MACDs_12_26_9")),
-            "macd_hist": _num_or_none(row.get("MACDh_12_26_9")),
-        })
+        points.append(
+            {
+                "date": str(stamp.date())
+                if isinstance(stamp, pd.Timestamp)
+                else str(stamp),
+                "close": _num_or_none(row.get("Close")),
+                "sma_short": _num_or_none(row.get(f"SMA_{short_len}"))
+                if short_len
+                else None,
+                "sma_long": _num_or_none(row.get(f"SMA_{long_len}"))
+                if long_len
+                else None,
+                "rsi": _num_or_none(row.get(rsi_col)),
+                "macd": _num_or_none(row.get("MACD_12_26_9")),
+                "macd_signal": _num_or_none(row.get("MACDs_12_26_9")),
+                "macd_hist": _num_or_none(row.get("MACDh_12_26_9")),
+            }
+        )
     summary = {"symbol": symbol, "timeframe": timeframe, "points": points}
     _write_indicators_cache(tracker.config_manager, summary)
     return summary
@@ -213,7 +225,9 @@ def _live_backtest_defaults(tracker_config) -> dict:
             return fallback
 
     return {
-        "majors_drift": _num(majors, "allocation_drift_threshold_pct", _DEFAULT_MAJORS_DRIFT),
+        "majors_drift": _num(
+            majors, "allocation_drift_threshold_pct", _DEFAULT_MAJORS_DRIFT
+        ),
         "alts_drift": _num(alts, "allocation_drift_threshold_pct", _DEFAULT_ALTS_DRIFT),
         "majors_sell": _num(majors, "sell_percentage_multiplier", _DEFAULT_MAJORS_SELL),
         "majors_buy": _num(majors, "buy_amount_multiplier", _DEFAULT_MAJORS_BUY),
@@ -278,7 +292,9 @@ def _backtest_config(params, defaults=None) -> dict:
         "majors_buy": _custom("majors_buy", 0.1, 2.0, _DEFAULT_MAJORS_BUY),
         "alts_sell": _custom("alts_sell", 0.1, 2.0, _DEFAULT_ALTS_SELL),
         "alts_buy": _custom("alts_buy", 0.1, 2.0, _DEFAULT_ALTS_BUY),
-        "suppress_bear": bool(custom.get("suppress_bear", base.get("suppress_bear", True))),
+        "suppress_bear": bool(
+            custom.get("suppress_bear", base.get("suppress_bear", True))
+        ),
     }
 
 
@@ -391,7 +407,9 @@ class AnalysisRunner:
             # its synchronous work to a thread below.
             tracker = await asyncio.to_thread(get_tracker)
             result = await KINDS[kind](tracker, params)
-            MetricsCache(analysis_cache_path(tracker.config_manager, kind)).write(result)
+            MetricsCache(analysis_cache_path(tracker.config_manager, kind)).write(
+                result
+            )
         except Exception as exc:
             logger.exception("Analysis %s failed", kind)
             self._errors[kind] = str(exc)

@@ -1,12 +1,13 @@
-import logging
 import asyncio
-import streamlit as st
-from typing import Optional
+import logging
 from datetime import datetime
+from typing import Optional
+
+import streamlit as st
 
 from crypto_portfolio_tracker.config import ConfigManager
-from crypto_portfolio_tracker.portfolio_tracker import CryptoPortfolioTracker
 from crypto_portfolio_tracker.exceptions import NetworkUnavailableError
+from crypto_portfolio_tracker.portfolio_tracker import CryptoPortfolioTracker
 
 
 class Dashboard:

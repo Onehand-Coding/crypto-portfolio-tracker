@@ -22,14 +22,17 @@ def test_jsonable_converts_timestamps_to_iso_strings():
 
 def test_cache_round_trips_metrics_containing_dataframes(tmp_path):
     cache = MetricsCache(tmp_path / "metrics.json")
-    cache.write({
-        "total_value_usd": 57.78,
-        "holdings_df": pd.DataFrame({"symbol": ["BTC"], "value_usd": [57.78]}),
-        "timestamp": datetime.datetime(2026, 7, 21, 9, 30, 0),
-    })
+    cache.write(
+        {
+            "total_value_usd": 57.78,
+            "holdings_df": pd.DataFrame({"symbol": ["BTC"], "value_usd": [57.78]}),
+            "timestamp": datetime.datetime(2026, 7, 21, 9, 30, 0),
+        }
+    )
 
     loaded = cache.read()
 
+    assert loaded is not None
     assert loaded["total_value_usd"] == 57.78
     assert loaded["holdings_df"] == [{"symbol": "BTC", "value_usd": 57.78}]
     assert loaded["timestamp"] == "2026-07-21T09:30:00"
@@ -52,7 +55,9 @@ def test_age_seconds_is_none_when_cache_absent(tmp_path):
 def test_age_seconds_is_small_immediately_after_write(tmp_path):
     cache = MetricsCache(tmp_path / "metrics.json")
     cache.write({"total_value_usd": 1.0})
-    assert cache.age_seconds() < 5.0
+    age = cache.age_seconds()
+    assert age is not None
+    assert age < 5.0
 
 
 def test_jsonable_converts_missing_timestamps_to_none():

@@ -39,20 +39,20 @@ class ProfitOpportunity:
 class ProfitTakingAnalyzer:
     """
     Analyzes portfolio holdings to identify optimal profit-taking opportunities.
-    
+
     This analyzer uses a multi-factor scoring system to evaluate profit-taking opportunities:
     - Unrealized P/L (40%): Primary driver - asset must be significantly in profit
     - RSI Analysis (25%): Momentum and overbought conditions
     - Resistance Proximity (25%): Technical analysis - near resistance levels
     - Market Context (10%): Broader market conditions (Bitcoin sentiment)
-    
+
     The analyzer only identifies opportunities when the portfolio is balanced (all assets show HOLD signals).
     """
 
     def __init__(self, config: Dict[str, Any], analyzer: CryptoTrendAnalyzer):
         """
         Initialize the profit taking analyzer.
-        
+
         Args:
             config: Configuration dictionary
             analyzer: CryptoTrendAnalyzer instance for technical analysis
@@ -274,10 +274,14 @@ class ProfitTakingAnalyzer:
         market_context_factor: float,
     ) -> Optional[ProfitOpportunity]:
         """Analyzes a single asset for profit-taking opportunity."""
-        symbol = holding.get("symbol", "")
+        symbol = str(holding.get("symbol", "") or "")
         current_value = holding.get("value_usd", 0)
-        cost_basis = holding.get("cost_basis_total", 0)
-        unrealized_pl_usd = holding.get("unrealized_pl_usd", 0)
+        raw_cost_basis = holding.get("cost_basis_total", 0)
+        cost_basis = float(raw_cost_basis) if raw_cost_basis is not None else 0.0
+        raw_unrealized_pl = holding.get("unrealized_pl_usd", 0)
+        unrealized_pl_usd = (
+            float(raw_unrealized_pl) if raw_unrealized_pl is not None else 0.0
+        )
 
         # Must have unrealized gains
         if unrealized_pl_usd <= 0:

@@ -1,7 +1,7 @@
-import pytest
-import pandas as pd
-import requests
 import httpx
+import pandas as pd
+import pytest
+import requests
 
 
 class DummyFetcher:
@@ -72,14 +72,14 @@ async def test_testnet_skips_non_spot(monkeypatch):
     # Inject dummies
     dummy_fetcher = DummyFetcher()
     dummy_binance_client = DummyBinanceClient()
-    tracker.fetcher = dummy_fetcher
+    tracker.fetcher = dummy_fetcher  # type: ignore[assignment]
     tracker.portfolio_analyzer.fetcher = dummy_fetcher
-    tracker.binance_client = dummy_binance_client
-    
+    tracker.binance_client = dummy_binance_client  # type: ignore[assignment]
+
     # Also set the config_manager and offline_mode on the portfolio analyzer
     tracker.portfolio_analyzer.config_manager = config_manager
     tracker.portfolio_analyzer.offline_mode = False
-    
+
     # Set the binance client on the DCA manager
     tracker.dca_manager.binance_client = dummy_binance_client
 
@@ -94,10 +94,10 @@ async def test_testnet_skips_non_spot(monkeypatch):
     metrics = await tracker.calculate_portfolio_metrics()
 
     # Assert non-spot paths were not used
-    assert "earn" not in tracker.fetcher.calls
-    assert "futures" not in tracker.fetcher.calls
-    assert "funding" not in tracker.fetcher.calls
-    assert "spot" in tracker.fetcher.calls
+    assert "earn" not in dummy_fetcher.calls
+    assert "futures" not in dummy_fetcher.calls
+    assert "funding" not in dummy_fetcher.calls
+    assert "spot" in dummy_fetcher.calls
 
     # Values should reflect spot only
     assert metrics["futures_value_usd"] == 0

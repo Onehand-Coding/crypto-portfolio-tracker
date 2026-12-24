@@ -38,6 +38,7 @@ async def test_runner_reports_core_errors_on_the_terminal_event(mock_tracker, tm
     """A sync that logs failures and then reports a bare "Sync complete" reads
     as total success. A failed fiat-rate lookup is exactly what once hid
     $50.41 of inflow, and it is logged at ERROR while the sync keeps going."""
+
     async def fake_sync():
         log = logging.getLogger("crypto_portfolio_tracker.price_enricher")
         log.error("HTTP error fetching exchange rate for PHPUSD=X")
@@ -99,11 +100,16 @@ async def test_runner_writes_metrics_cache_on_success(mock_tracker, tmp_path):
             break
 
     from api.cache import MetricsCache
-    assert MetricsCache(cache_file).read()["total_value_usd"] == 57.78
+
+    cached = MetricsCache(cache_file).read()
+    assert cached is not None
+    assert cached["total_value_usd"] == 57.78
 
 
 @pytest.mark.asyncio
-async def test_runner_emits_error_event_and_leaves_cache_untouched(mock_tracker, tmp_path):
+async def test_runner_emits_error_event_and_leaves_cache_untouched(
+    mock_tracker, tmp_path
+):
     cache_file = tmp_path / "metrics.json"
 
     async def failing_sync():
@@ -133,6 +139,7 @@ def test_post_sync_starts_a_real_sync_through_the_route(mock_tracker):
     a plain `def` endpoint runs in a threadpool with no running event loop, so
     SyncRunner.start()'s get_running_loop() raised and every sync 500'd.
     """
+
     async def fake_sync():
         return {"total_value_usd": 57.78, "holdings_df": pd.DataFrame()}
 
@@ -164,9 +171,12 @@ async def test_runner_does_not_recompute_metrics_after_sync(mock_tracker, tmp_pa
     price enrichment for no gain."""
     from unittest.mock import AsyncMock
 
-    mock_tracker.run_full_sync = AsyncMock(return_value={
-        "total_value_usd": 57.78, "holdings_df": pd.DataFrame(),
-    })
+    mock_tracker.run_full_sync = AsyncMock(
+        return_value={
+            "total_value_usd": 57.78,
+            "holdings_df": pd.DataFrame(),
+        }
+    )
     mock_tracker.calculate_portfolio_metrics = AsyncMock()
 
     runner = SyncRunner(cache_path=tmp_path / "metrics.json")
@@ -179,10 +189,13 @@ async def test_runner_does_not_recompute_metrics_after_sync(mock_tracker, tmp_pa
 
 
 @pytest.mark.asyncio
-async def test_runner_reports_error_when_tracker_construction_fails(tmp_path, monkeypatch):
+async def test_runner_reports_error_when_tracker_construction_fails(
+    tmp_path, monkeypatch
+):
     """CryptoPortfolioTracker.__init__ pings Binance and raises
     NetworkUnavailableError when offline. If that escapes _run, no error event
     is emitted and the SSE client waits forever on a sync that already died."""
+
     def boom():
         raise RuntimeError("network unavailable")
 
@@ -208,14 +221,23 @@ def test_stream_route_emits_parseable_sse_frames(monkeypatch):
     format itself -- a change to the framing breaks the UI with no test
     failing anywhere.
     """
+
     class FakeRunner:
         def start(self):
             return True
 
         async def events(self):
-            yield {"event": "progress", "message": "Fetching chunk 1 of 3", "level": "INFO"}
-            yield {"event": "complete", "message": "Sync complete",
-                   "error_count": 0, "warning_count": 0}
+            yield {
+                "event": "progress",
+                "message": "Fetching chunk 1 of 3",
+                "level": "INFO",
+            }
+            yield {
+                "event": "complete",
+                "message": "Sync complete",
+                "error_count": 0,
+                "warning_count": 0,
+            }
 
     monkeypatch.setattr("api.routes.sync.get_sync_runner", FakeRunner)
 
@@ -229,9 +251,9 @@ def test_stream_route_emits_parseable_sse_frames(monkeypatch):
     assert len(frames) == 2
     for frame in frames:
         assert frame.startswith("data: ")
-        json.loads(frame[len("data: "):])
+        json.loads(frame[len("data: ") :])
 
-    assert json.loads(frames[-1][len("data: "):])["event"] == "complete"
+    assert json.loads(frames[-1][len("data: ") :])["event"] == "complete"
 
 
 @pytest.mark.asyncio
@@ -319,9 +341,12 @@ def _status_setup(mock_read_context, monkeypatch, age, config):
 
 
 def test_sync_status_reports_age_and_idle(mock_read_context, monkeypatch):
-    _status_setup(mock_read_context, monkeypatch, age=100,
-                  config={"automation": {"auto_sync": {"enabled": True,
-                                                       "interval_minutes": 5}}})
+    _status_setup(
+        mock_read_context,
+        monkeypatch,
+        age=100,
+        config={"automation": {"auto_sync": {"enabled": True, "interval_minutes": 5}}},
+    )
     body = TestClient(app).get("/api/sync/status").json()
     assert body["is_running"] is False
     assert body["staleness"]["age_seconds"] == 100
@@ -330,18 +355,24 @@ def test_sync_status_reports_age_and_idle(mock_read_context, monkeypatch):
 
 def test_sync_status_stale_after_three_intervals(mock_read_context, monkeypatch):
     # Threshold is 3x the configured interval: 5 min -> stale past 900 s.
-    _status_setup(mock_read_context, monkeypatch, age=901,
-                  config={"automation": {"auto_sync": {"enabled": True,
-                                                       "interval_minutes": 5}}})
+    _status_setup(
+        mock_read_context,
+        monkeypatch,
+        age=901,
+        config={"automation": {"auto_sync": {"enabled": True, "interval_minutes": 5}}},
+    )
     body = TestClient(app).get("/api/sync/status").json()
     assert body["staleness"]["is_stale"] is True
 
 
 def test_sync_status_honours_custom_interval(mock_read_context, monkeypatch):
     # 2 min interval -> 360 s threshold, so 400 s is stale.
-    _status_setup(mock_read_context, monkeypatch, age=400,
-                  config={"automation": {"auto_sync": {"enabled": True,
-                                                       "interval_minutes": 2}}})
+    _status_setup(
+        mock_read_context,
+        monkeypatch,
+        age=400,
+        config={"automation": {"auto_sync": {"enabled": True, "interval_minutes": 2}}},
+    )
     body = TestClient(app).get("/api/sync/status").json()
     assert body["staleness"]["is_stale"] is True
 

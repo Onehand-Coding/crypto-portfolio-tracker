@@ -17,15 +17,20 @@ router = APIRouter(prefix="/api/portfolio", tags=["portfolio"])
 STALE_AFTER_SECONDS = 3600.0
 
 
-def _basis(label: str, question: str, value: float, basis_usd: float) -> AccountingBasis:
+def _basis(
+    label: str, question: str, value: float, basis_usd: float
+) -> AccountingBasis:
     pl = value - basis_usd
     # A zero basis makes the percentage undefined, not zero. Reporting 0.0 would
     # render as "unchanged" for a portfolio built entirely from deposits or
     # rewards, which is a lie in the direction that costs money.
     percent = (pl / basis_usd * 100.0) if basis_usd else None
     return AccountingBasis(
-        label=label, question=question, basis_usd=basis_usd,
-        pl_usd=pl, pl_percent=percent,
+        label=label,
+        question=question,
+        basis_usd=basis_usd,
+        pl_usd=pl,
+        pl_percent=percent,
     )
 
 
@@ -43,22 +48,27 @@ def _holding(row: dict) -> Holding:
     # `not current_price` covers both 0.0 and None (jsonable normalises NaN to
     # None). Guarded on quantity so a genuinely empty position is not flagged.
     if holding.total_quantity > 0 and not holding.current_price:
-        return holding.model_copy(update={
-            "price_unavailable": True,
-            "current_price": None,
-            # Every figure below is derived from the missing price. Leaving them
-            # at their computed values would report a fabricated total loss.
-            "value_usd": None,
-            "unrealized_pl_usd": None,
-            "unrealized_pl_percent": None,
-        })
+        return holding.model_copy(
+            update={
+                "price_unavailable": True,
+                "current_price": None,
+                # Every figure below is derived from the missing price. Leaving them
+                # at their computed values would report a fabricated total loss.
+                "value_usd": None,
+                "unrealized_pl_usd": None,
+                "unrealized_pl_percent": None,
+            }
+        )
     return holding
 
 
 def _staleness(age: Optional[float], cached_at: Optional[float]) -> Staleness:
     return Staleness(
-        cached_at=(datetime.datetime.fromtimestamp(cached_at).isoformat()
-                   if cached_at else None),
+        cached_at=(
+            datetime.datetime.fromtimestamp(cached_at).isoformat()
+            if cached_at
+            else None
+        ),
         age_seconds=age,
         is_stale=(age is None or age > STALE_AFTER_SECONDS),
     )
@@ -99,14 +109,21 @@ def cockpit(ctx=Depends(get_read_context)) -> CockpitResponse:
         empty = _basis("", "", 0.0, 0.0)
         return CockpitResponse(
             total_value_usd=0.0,
-            net_invested=empty.model_copy(update={
-                "label": "Cash profit", "question": "did I make money?"}),
-            fifo=empty.model_copy(update={
-                "label": "Holdings profit (FIFO)", "question": "are my holdings underwater?"}),
+            net_invested=empty.model_copy(
+                update={"label": "Cash profit", "question": "did I make money?"}
+            ),
+            fifo=empty.model_copy(
+                update={
+                    "label": "Holdings profit (FIFO)",
+                    "question": "are my holdings underwater?",
+                }
+            ),
             holdings=[],
             staleness=_staleness(None, None),
             environment=environment,
             has_data=False,
+            unpriced_count=0,
+            excluded_count=0,
         )
 
     total_value = float(cached.get("total_value_usd") or 0.0)
@@ -122,15 +139,22 @@ def cockpit(ctx=Depends(get_read_context)) -> CockpitResponse:
     excluded_symbols: list[str] = []
     tracked = _tracked_symbols(ctx.config_manager)
     if tracked is not None:
-        excluded_symbols = sorted({h.symbol for h in holdings if h.symbol not in tracked})
+        excluded_symbols = sorted(
+            {h.symbol for h in holdings if h.symbol not in tracked}
+        )
         holdings = [h for h in holdings if h.symbol in tracked]
 
     return CockpitResponse(
         total_value_usd=total_value,
         net_invested=_basis(
-            "Cash profit", "did I make money?", total_value, net_invested_basis),
+            "Cash profit", "did I make money?", total_value, net_invested_basis
+        ),
         fifo=_basis(
-            "Holdings profit (FIFO)", "are my holdings underwater?", total_value, fifo_basis),
+            "Holdings profit (FIFO)",
+            "are my holdings underwater?",
+            total_value,
+            fifo_basis,
+        ),
         holdings=holdings,
         staleness=_staleness(cache.age_seconds(), cached.get("_cached_at")),
         environment=environment,

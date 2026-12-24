@@ -46,13 +46,29 @@ def test_update_holdings_computes_fifo_and_excludes_earn(tmp_path):
     """BTC BUY 2 @100 then SELL 1 @150 leaves qty 1 @100; Earn-only SOL leaves no row."""
     db_manager = _make_db(tmp_path)
     ts = datetime(2025, 1, 1, tzinfo=timezone.utc)
-    db_manager.bulk_insert_transactions([
-        _tx("BTC", "BUY", 2.0, 100.0, "Binance Trade", "btc-buy-1", ts),
-        _tx("BTC", "SELL", 1.0, 150.0, "Binance Trade", "btc-sell-1",
-            datetime(2025, 1, 2, tzinfo=timezone.utc)),
-        _tx("SOL", "BUY", 5.0, 10.0, "Binance Simple Earn Redemption",
-            "sol-earn-1", ts),
-    ])
+    db_manager.bulk_insert_transactions(
+        [
+            _tx("BTC", "BUY", 2.0, 100.0, "Binance Trade", "btc-buy-1", ts),
+            _tx(
+                "BTC",
+                "SELL",
+                1.0,
+                150.0,
+                "Binance Trade",
+                "btc-sell-1",
+                datetime(2025, 1, 2, tzinfo=timezone.utc),
+            ),
+            _tx(
+                "SOL",
+                "BUY",
+                5.0,
+                10.0,
+                "Binance Simple Earn Redemption",
+                "sol-earn-1",
+                ts,
+            ),
+        ]
+    )
 
     data_manager = DataManager(config={}, db_manager=db_manager)
     data_manager.update_holdings_from_transactions()
@@ -72,10 +88,19 @@ def test_all_earn_symbol_leaves_no_stale_row(tmp_path):
     """A DB whose only activity is Earn-sourced gets no holdings rows at all."""
     db_manager = _make_db(tmp_path)
     ts = datetime(2025, 1, 1, tzinfo=timezone.utc)
-    db_manager.bulk_insert_transactions([
-        _tx("SOL", "BUY", 5.0, 10.0, "Binance Simple Earn Redemption",
-            "sol-earn-1", ts),
-    ])
+    db_manager.bulk_insert_transactions(
+        [
+            _tx(
+                "SOL",
+                "BUY",
+                5.0,
+                10.0,
+                "Binance Simple Earn Redemption",
+                "sol-earn-1",
+                ts,
+            ),
+        ]
+    )
 
     data_manager = DataManager(config={}, db_manager=db_manager)
     data_manager.update_holdings_from_transactions()
@@ -88,18 +113,29 @@ def test_update_holdings_clears_an_asset_after_it_is_fully_sold(tmp_path):
     """A later sell-all refresh must replace the previously positive FIFO row."""
     db_manager = _make_db(tmp_path)
     ts = datetime(2025, 1, 1, tzinfo=timezone.utc)
-    db_manager.bulk_insert_transactions([
-        _tx("BTC", "BUY", 1.0, 100.0, "Binance Trade", "btc-buy-1", ts),
-    ])
+    db_manager.bulk_insert_transactions(
+        [
+            _tx("BTC", "BUY", 1.0, 100.0, "Binance Trade", "btc-buy-1", ts),
+        ]
+    )
     data_manager = DataManager(config={}, db_manager=db_manager)
     data_manager.update_holdings_from_transactions()
 
     assert set(db_manager.get_holdings()["symbol"]) == {"BTC"}
 
-    db_manager.bulk_insert_transactions([
-        _tx("BTC", "SELL", 1.0, 150.0, "Binance Trade", "btc-sell-1",
-            datetime(2025, 1, 2, tzinfo=timezone.utc)),
-    ])
+    db_manager.bulk_insert_transactions(
+        [
+            _tx(
+                "BTC",
+                "SELL",
+                1.0,
+                150.0,
+                "Binance Trade",
+                "btc-sell-1",
+                datetime(2025, 1, 2, tzinfo=timezone.utc),
+            ),
+        ]
+    )
     data_manager.update_holdings_from_transactions()
 
     assert db_manager.get_holdings().empty
@@ -109,18 +145,36 @@ def test_update_holdings_clears_a_fully_sold_fractional_lot(tmp_path):
     """Floating-point rounding must not retain a lot whose sells equal its buy."""
     db_manager = _make_db(tmp_path)
     ts = datetime(2025, 1, 1, tzinfo=timezone.utc)
-    db_manager.bulk_insert_transactions([
-        _tx("BTC", "BUY", 0.3, 100.0, "Binance Trade", "btc-buy-1", ts),
-    ])
+    db_manager.bulk_insert_transactions(
+        [
+            _tx("BTC", "BUY", 0.3, 100.0, "Binance Trade", "btc-buy-1", ts),
+        ]
+    )
     data_manager = DataManager(config={}, db_manager=db_manager)
     data_manager.update_holdings_from_transactions()
 
-    db_manager.bulk_insert_transactions([
-        _tx("BTC", "SELL", 0.1, 150.0, "Binance Trade", "btc-sell-1",
-            datetime(2025, 1, 2, tzinfo=timezone.utc)),
-        _tx("BTC", "SELL", 0.2, 150.0, "Binance Trade", "btc-sell-2",
-            datetime(2025, 1, 3, tzinfo=timezone.utc)),
-    ])
+    db_manager.bulk_insert_transactions(
+        [
+            _tx(
+                "BTC",
+                "SELL",
+                0.1,
+                150.0,
+                "Binance Trade",
+                "btc-sell-1",
+                datetime(2025, 1, 2, tzinfo=timezone.utc),
+            ),
+            _tx(
+                "BTC",
+                "SELL",
+                0.2,
+                150.0,
+                "Binance Trade",
+                "btc-sell-2",
+                datetime(2025, 1, 3, tzinfo=timezone.utc),
+            ),
+        ]
+    )
     data_manager.update_holdings_from_transactions()
 
     assert db_manager.get_holdings().empty
@@ -130,12 +184,18 @@ def test_update_holdings_preserves_manual_holding_after_unmatched_sell(tmp_path)
     """An unmatched sell cannot prove that an imported holding was fully sold."""
     db_manager = _make_db(tmp_path)
     ts = datetime(2025, 1, 2, tzinfo=timezone.utc)
-    db_manager.bulk_insert_transactions([
-        _tx("BTC", "SELL", 1.0, 150.0, "Binance Trade", "btc-sell-1", ts),
-    ])
-    db_manager.update_holdings(pd.DataFrame([
-        {"symbol": "BTC", "quantity": 0.5, "average_cost_basis": 200.0},
-    ]))
+    db_manager.bulk_insert_transactions(
+        [
+            _tx("BTC", "SELL", 1.0, 150.0, "Binance Trade", "btc-sell-1", ts),
+        ]
+    )
+    db_manager.update_holdings(
+        pd.DataFrame(
+            [
+                {"symbol": "BTC", "quantity": 0.5, "average_cost_basis": 200.0},
+            ]
+        )
+    )
 
     DataManager(config={}, db_manager=db_manager).update_holdings_from_transactions()
 
@@ -149,14 +209,27 @@ def test_update_holdings_replaces_manual_holding_after_matched_sell(tmp_path):
     """A successful sync makes matched Binance history the source of truth."""
     db_manager = _make_db(tmp_path)
     ts = datetime(2025, 1, 1, tzinfo=timezone.utc)
-    db_manager.bulk_insert_transactions([
-        _tx("BTC", "BUY", 1.0, 100.0, "Binance Trade", "btc-buy-1", ts),
-        _tx("BTC", "SELL", 1.0, 150.0, "Binance Trade", "btc-sell-1",
-            datetime(2025, 1, 2, tzinfo=timezone.utc)),
-    ])
-    db_manager.update_holdings(pd.DataFrame([
-        {"symbol": "BTC", "quantity": 0.5, "average_cost_basis": 200.0},
-    ]))
+    db_manager.bulk_insert_transactions(
+        [
+            _tx("BTC", "BUY", 1.0, 100.0, "Binance Trade", "btc-buy-1", ts),
+            _tx(
+                "BTC",
+                "SELL",
+                1.0,
+                150.0,
+                "Binance Trade",
+                "btc-sell-1",
+                datetime(2025, 1, 2, tzinfo=timezone.utc),
+            ),
+        ]
+    )
+    db_manager.update_holdings(
+        pd.DataFrame(
+            [
+                {"symbol": "BTC", "quantity": 0.5, "average_cost_basis": 200.0},
+            ]
+        )
+    )
 
     DataManager(config={}, db_manager=db_manager).update_holdings_from_transactions()
 
@@ -172,9 +245,7 @@ async def test_run_full_sync_refreshes_holdings_between_sync_and_metrics():
     tracker.data_synchronizer = Mock()
     tracker.data_synchronizer.sync_data = AsyncMock(return_value=True)
     tracker.portfolio_analyzer = Mock()
-    tracker.portfolio_analyzer.calculate_portfolio_metrics = AsyncMock(
-        return_value={}
-    )
+    tracker.portfolio_analyzer.calculate_portfolio_metrics = AsyncMock(return_value={})
     tracker.data_manager = Mock()
 
     parent = Mock()
@@ -206,9 +277,7 @@ async def test_run_full_sync_does_not_refresh_holdings_after_failed_sync():
     tracker.data_synchronizer = Mock()
     tracker.data_synchronizer.sync_data = AsyncMock(return_value=False)
     tracker.portfolio_analyzer = Mock()
-    tracker.portfolio_analyzer.calculate_portfolio_metrics = AsyncMock(
-        return_value={}
-    )
+    tracker.portfolio_analyzer.calculate_portfolio_metrics = AsyncMock(return_value={})
     tracker.data_manager = Mock()
 
     await tracker.run_full_sync()
@@ -226,9 +295,7 @@ async def test_run_full_sync_does_not_refresh_holdings_offline():
     tracker.data_synchronizer = Mock()
     tracker.data_synchronizer.sync_data = AsyncMock(return_value=True)
     tracker.portfolio_analyzer = Mock()
-    tracker.portfolio_analyzer.calculate_portfolio_metrics = AsyncMock(
-        return_value={}
-    )
+    tracker.portfolio_analyzer.calculate_portfolio_metrics = AsyncMock(return_value={})
     tracker.data_manager = Mock()
 
     await tracker.run_full_sync()
@@ -292,13 +359,14 @@ async def test_sync_data_returns_false_after_a_critical_source_marks_failure():
     synchronizer.db_manager = Mock()
     synchronizer.db_manager.get_latest_timestamp_for_source.return_value = None
     synchronizer.fetcher = Mock()
-    synchronizer.fetcher._sync_fetch_failed = False
+    fetcher = synchronizer.fetcher
+    fetcher._sync_fetch_failed = False
 
     def partial_fetch():
-        synchronizer.fetcher._sync_fetch_failed = True
+        fetcher._sync_fetch_failed = True
         return []
 
-    synchronizer.fetcher.fetch_binance_transactions.side_effect = partial_fetch
+    fetcher.fetch_binance_transactions.side_effect = partial_fetch
 
     result = await synchronizer.sync_data(enricher=Mock())
 

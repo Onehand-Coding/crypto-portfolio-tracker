@@ -44,29 +44,27 @@ def effective_tracked_symbols(config: Dict[str, Any]) -> Optional[FrozenSet[str]
     targets = config.get("target_allocation", {}) or {}
     if not isinstance(targets, dict) or not targets:
         return None
-    core = frozenset(
-        {str(k).strip().upper() for k in targets.keys()}
-    ) - frozenset({""})
+    core = frozenset({str(k).strip().upper() for k in targets.keys()}) - frozenset({""})
     return core or None
 
 
 class SymbolMapper:
     """
     Maps cryptocurrency symbols to CoinGecko IDs for price fetching.
-    
+
     This class handles the mapping between exchange-specific cryptocurrency symbols
     and their corresponding CoinGecko IDs, which are needed for fetching historical
     and current prices. It includes functionality for automatic discovery of mappings
     for unknown symbols and caching to minimize API calls.
-    
+
     The symbol mapper also handles symbol normalization to ensure consistency
     across different data sources and exchanges.
     """
-    
+
     def __init__(self, config: Dict[str, Any]):
         """
         Initialize the symbol mapper.
-        
+
         Args:
             config: Configuration dictionary containing symbol mappings and API settings
         """
@@ -100,12 +98,9 @@ class SymbolMapper:
         normalized_symbol = self.normalize_symbol(symbol)
         if not self._is_tracked(normalized_symbol):
             self.logger.info(
-                f"Skipping discovery for '{symbol}': not in "
-                f"tracked_symbols."
+                f"Skipping discovery for '{symbol}': not in tracked_symbols."
             )
-            raise KeyError(
-                f"Symbol '{symbol}' is not in tracked_symbols."
-            )
+            raise KeyError(f"Symbol '{symbol}' is not in tracked_symbols.")
         if normalized_symbol in self._mappings:
             return self._mappings[normalized_symbol]
 
@@ -135,8 +130,7 @@ class SymbolMapper:
             # Logged at info, not error -- this is the user's choice, and the
             # point is to stop the per-sync discovery-failure noise.
             self.logger.info(
-                f"Skipping discovery for '{symbol}': not in "
-                f"tracked_symbols."
+                f"Skipping discovery for '{symbol}': not in tracked_symbols."
             )
             return default
 
@@ -235,9 +229,10 @@ class SymbolMapper:
         try:
             response = requests.get(url, timeout=30)
             response.raise_for_status()
-            self._coins_list_cache = response.json()
+            coins: List[Dict[str, str]] = response.json()
+            self._coins_list_cache = coins
             self._coins_list_last_updated = time.time()
-            return self._coins_list_cache
+            return coins
         except requests.exceptions.RequestException as e:
             self.logger.error(f"Failed to fetch master coin list from CoinGecko: {e}")
             return []
@@ -310,11 +305,13 @@ class SymbolMapper:
                     )
 
             for symbol, candidates in ambiguous_symbols.items():
-                scored = [
-                    (self._score_candidate(market_data_map.get(c["id"])), c["id"])
-                    for c in candidates
-                    if market_data_map.get(c["id"])
-                ]
+                scored = []
+                for candidate in candidates:
+                    candidate_data = market_data_map.get(candidate["id"])
+                    if isinstance(candidate_data, dict):
+                        scored.append(
+                            (self._score_candidate(candidate_data), candidate["id"])
+                        )
                 if scored:
                     scored.sort(key=lambda x: x[0])
                     best_id = scored[0][1]

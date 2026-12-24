@@ -12,6 +12,7 @@ but the skip guards and balance bookkeeping are identical to live.
 
 import asyncio
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pandas as pd
 
@@ -60,9 +61,9 @@ class _FakeCache:
 def _executor():
     return TradeExecutor(
         config={"portfolio": {"minimum_trade_usd": 5.0, "live_trading_enabled": False}},
-        binance_client=_FakeBinance({"BTC": 1.0, "ETH": 0.0, "USDT": 100.0}),
+        binance_client=cast(Any, _FakeBinance({"BTC": 1.0, "ETH": 0.0, "USDT": 100.0})),
         config_manager=SimpleNamespace(is_testnet_mode=True),
-        yfinance_disk_cache=_FakeCache(),
+        yfinance_disk_cache=cast(Any, _FakeCache()),
         data_synchronizer=_FakeSync({"BTC": 50_000.0, "ETH": 2_500.0}),
         data_manager=None,
     )

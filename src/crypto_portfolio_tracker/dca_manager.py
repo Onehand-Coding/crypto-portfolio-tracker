@@ -5,7 +5,7 @@ Moved from CryptoPortfolioTracker to separate concerns.
 
 import uuid
 import logging
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, List, Tuple, cast
 
 import pandas as pd
 
@@ -22,9 +22,16 @@ class DCAManager:
     - DCA execution validation
     """
 
-    def __init__(self, config: Dict[str, Any], binance_client=None,
-                 config_manager=None, fetcher=None, trade_executor=None,
-                 portfolio_analyzer=None, data_manager=None):
+    def __init__(
+        self,
+        config: Dict[str, Any],
+        binance_client=None,
+        config_manager=None,
+        fetcher=None,
+        trade_executor=None,
+        portfolio_analyzer=None,
+        data_manager=None,
+    ):
         """
         Initialize DCAManager with necessary dependencies.
 
@@ -116,7 +123,9 @@ class DCAManager:
             # Find current value of this asset
             asset_row = current_portfolio[current_portfolio["symbol"] == asset]
             current_value = (
-                asset_row["value_usd"].iloc[0] if not asset_row.empty else 0.0
+                float(cast(pd.Series, asset_row["value_usd"]).iloc[0])
+                if not asset_row.empty
+                else 0.0
             )
 
             # Calculate target value
@@ -155,7 +164,11 @@ class DCAManager:
                 spot_earn_balance += spot_balance
 
                 # Add Earn balance if not in testnet
-                if self.config_manager and not self.config_manager.is_testnet_mode and self.fetcher:
+                if (
+                    self.config_manager
+                    and not self.config_manager.is_testnet_mode
+                    and self.fetcher
+                ):
                     earn_positions = self.fetcher.fetch_simple_earn_balances(
                         pd.DataFrame([{"symbol": "USDT"}])
                     )
@@ -163,7 +176,11 @@ class DCAManager:
                     spot_earn_balance += earn_balance
 
                 # Get Funding balance (mainnet only)
-                if self.config_manager and not self.config_manager.is_testnet_mode and self.fetcher:
+                if (
+                    self.config_manager
+                    and not self.config_manager.is_testnet_mode
+                    and self.fetcher
+                ):
                     funding_balances = self.fetcher.fetch_funding_balance()
                     for balance in funding_balances:
                         if balance.get("asset") == "USDT":
@@ -379,7 +396,9 @@ class DCAManager:
                             mode=mode,
                             batch_id=batch_id,
                             order=order_data,
-                            error="\n".join(trade_result.errors) if trade_result.errors else None,
+                            error="\n".join(trade_result.errors)
+                            if trade_result.errors
+                            else None,
                         )
 
             except Exception as e:

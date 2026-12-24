@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 from datetime import datetime, timedelta
+from typing import cast
 
 import pandas as pd
 import streamlit as st
@@ -13,7 +14,10 @@ def render_database_page(dashboard):
 
     # Clear previous page state if coming from another page
     keys_to_clear = [
-        "preview_file", "cleanup_confirmed", "import_holdings", "import_tx"
+        "preview_file",
+        "cleanup_confirmed",
+        "import_holdings",
+        "import_tx",
     ]
 
     ui_utils.initialize_page_state("database", keys_to_clear)
@@ -244,7 +248,10 @@ def render_database_page(dashboard):
 
                 # Validate transaction types
                 valid_types = ["BUY", "SELL", "DEPOSIT", "WITHDRAWAL", "TRANSFER"]
-                invalid_types = df[~df["type"].isin(valid_types)]["type"].unique()
+                tx_types = cast(pd.Series, df["type"])
+                invalid_types = cast(
+                    pd.Series, tx_types[~tx_types.isin(valid_types)]
+                ).unique()
                 if len(invalid_types) > 0:
                     st.error(f"❌ Invalid transaction types found: {invalid_types}")
                     st.info(f"💡 Valid types: {valid_types}")
@@ -291,11 +298,14 @@ def render_database_page(dashboard):
             st.error(f"Failed to load snapshots: {e}")
             snapshots = None
 
-        if snapshots.empty:
+        if snapshots is None or snapshots.empty:
             st.info("No snapshots found. Take a snapshot from the dashboard first.")
         else:
             # Sort by timestamp, handling None values properly
-            snapshots = snapshots.sort_values("timestamp", na_position="first")
+            if "timestamp" in snapshots.columns:
+                snapshots = snapshots.sort_values("timestamp", na_position="first")
+            else:
+                snapshots = snapshots.sort_index(na_position="first")
 
             # Include ALL snapshots (including problematic ones) so users can delete them
             snapshot_labels = []

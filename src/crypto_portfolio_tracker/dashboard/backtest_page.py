@@ -56,16 +56,27 @@ def render_backtest_page(dashboard):
 
     # Clear previous page state if coming from another page
     keys_to_clear = [
-        "show_save_confirmation", "backtest_results", "last_backtest_params",
-        "custom_allocation", "add_asset_counter", "rebalance_initial_capital",
-        "rebalance_period_dropdown", "rebalance_period_custom", "rebalance_frequency",
-        "majors_drift", "alts_drift", "majors_sell", "majors_buy", "alts_sell",
-        "alts_buy", "strategy_period_custom"
+        "show_save_confirmation",
+        "backtest_results",
+        "last_backtest_params",
+        "custom_allocation",
+        "add_asset_counter",
+        "rebalance_initial_capital",
+        "rebalance_period_dropdown",
+        "rebalance_period_custom",
+        "rebalance_frequency",
+        "majors_drift",
+        "alts_drift",
+        "majors_sell",
+        "majors_buy",
+        "alts_sell",
+        "alts_buy",
+        "strategy_period_custom",
     ]
 
     ui_utils.initialize_page_state("backtest", keys_to_clear)
 
-     # Initialize session state (only if not already set)
+    # Initialize session state (only if not already set)
     if "show_save_confirmation" not in st.session_state:
         st.session_state.show_save_confirmation = False
     if "backtest_results" not in st.session_state:
@@ -73,7 +84,9 @@ def render_backtest_page(dashboard):
     if "last_backtest_params" not in st.session_state:
         st.session_state.last_backtest_params = None
     if "custom_allocation" not in st.session_state:
-        st.session_state.custom_allocation = dashboard.config_manager.config.get("target_allocation", {}).copy()
+        st.session_state.custom_allocation = dashboard.config_manager.config.get(
+            "target_allocation", {}
+        ).copy()
 
     st.header("🧪 Backtesting")
     st.markdown(
@@ -139,9 +152,7 @@ def render_backtest_page(dashboard):
         )
 
         with param_tab1:
-            st.markdown(
-                "#### Set allocation drift thresholds that trigger rebalancing"
-            )
+            st.markdown("#### Set allocation drift thresholds that trigger rebalancing")
 
             col1, col2 = st.columns(2)
             with col1:
@@ -297,9 +308,7 @@ def render_backtest_page(dashboard):
             # Add asset functionality - PROPER ALIGNMENT
             st.markdown("---")
             st.markdown("**Add New Asset:**")
-            available_to_add = [
-                s for s in all_symbols if s not in custom_allocation
-            ]
+            available_to_add = [s for s in all_symbols if s not in custom_allocation]
             if available_to_add:
                 # Use a container for better layout control
                 with st.container():
@@ -323,8 +332,7 @@ def render_backtest_page(dashboard):
                                     )
                                     # Increment counter to force selectbox reset
                                     st.session_state["add_asset_counter"] = (
-                                        st.session_state.get("add_asset_counter", 0)
-                                        + 1
+                                        st.session_state.get("add_asset_counter", 0) + 1
                                     )
                                     st.rerun()  # Force rerun to update the UI
                         else:
@@ -484,7 +492,7 @@ def render_backtest_page(dashboard):
                 st.metric(
                     "Final Value",
                     f"${stats['Final Portfolio Value']:,.0f}",
-                    delta=f"${stats['Final Portfolio Value'] - stats['Initial Capital']:+,.0f}",
+                    delta=f"${float(stats['Final Portfolio Value']) - float(stats['Initial Capital']):+,.0f}",
                 )
 
             with metric_cols[2]:
@@ -576,9 +584,7 @@ def render_backtest_page(dashboard):
 
         st.warning("⚠️ **Confirm Settings Overwrite**")
 
-        st.markdown(
-            "You are about to overwrite your current default settings with:"
-        )
+        st.markdown("You are about to overwrite your current default settings with:")
         col_target, col_param = st.columns(2)
 
         with col_target:
@@ -593,15 +599,9 @@ def render_backtest_page(dashboard):
             st.text(
                 f" - Majors Drift Threshold: {params['majors_drift_threshold']:.1f}%"
             )
-            st.text(
-                f"- Alts Drift Threshold: {params['alts_drift_threshold']:.1f}%"
-            )
-            st.text(
-                f"- Majors Sell Multiplier: {params['majors_sell_multiplier']:.2f}"
-            )
-            st.text(
-                f"- Majors Buy Multiplier: {params['majors_buy_multiplier']:.2f}"
-            )
+            st.text(f"- Alts Drift Threshold: {params['alts_drift_threshold']:.1f}%")
+            st.text(f"- Majors Sell Multiplier: {params['majors_sell_multiplier']:.2f}")
+            st.text(f"- Majors Buy Multiplier: {params['majors_buy_multiplier']:.2f}")
             st.text(f"- Alts Sell Multiplier: {params['alts_sell_multiplier']:.2f}")
             st.text(f"- Alts Buy Multiplier: {params['alts_buy_multiplier']:.2f}")
             st.text(f"- Frequency: {params['selected_frequency'].title()}")
@@ -612,9 +612,7 @@ def render_backtest_page(dashboard):
         # Confirmation buttons
         confirm_col1, confirm_col2, confirm_col3 = st.columns([1, 1, 1])
         with confirm_col1:
-            if st.button(
-                "✅ Yes, Save Settings", type="primary", key="confirm_save"
-            ):
+            if st.button("✅ Yes, Save Settings", type="primary", key="confirm_save"):
                 try:
                     # Create and save the configuration
                     config_to_save = create_custom_config(

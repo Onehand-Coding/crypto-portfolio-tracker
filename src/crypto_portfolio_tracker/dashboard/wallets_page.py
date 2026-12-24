@@ -1,3 +1,5 @@
+from typing import cast
+
 import pandas as pd
 import streamlit as st
 
@@ -69,22 +71,27 @@ def _display_wallet_balances(metrics, dashboard=None):
 
     if holdings_df is not None and not holdings_df.empty:
         # Filter for non-zero holdings
-        non_zero_holdings = holdings_df[holdings_df["total_quantity"] > 1e-8].copy()
+        non_zero_holdings = cast(
+            pd.DataFrame, holdings_df[holdings_df["total_quantity"] > 1e-8].copy()
+        )
 
         if not non_zero_holdings.empty:
             # Separate Spot and Earn holdings for better clarity
-            spot_holdings = non_zero_holdings[
-                non_zero_holdings["spot_quantity"] > 1e-8
-            ].copy()
-            earn_holdings = non_zero_holdings[
-                non_zero_holdings["earn_quantity"] > 1e-8
-            ].copy()
+            spot_holdings = cast(
+                pd.DataFrame,
+                non_zero_holdings[non_zero_holdings["spot_quantity"] > 1e-8].copy(),
+            )
+            earn_holdings = cast(
+                pd.DataFrame,
+                non_zero_holdings[non_zero_holdings["earn_quantity"] > 1e-8].copy(),
+            )
 
             if not spot_holdings.empty:
                 st.markdown("**Spot Wallet Holdings**")
-                spot_display = spot_holdings[
-                    ["symbol", "spot_quantity", "value_usd"]
-                ].copy()
+                spot_display = cast(
+                    pd.DataFrame,
+                    spot_holdings[["symbol", "spot_quantity", "value_usd"]].copy(),
+                )
                 spot_display = spot_display.rename(
                     columns={
                         "symbol": "Asset",
@@ -103,9 +110,10 @@ def _display_wallet_balances(metrics, dashboard=None):
 
             if not earn_holdings.empty:
                 st.markdown("**Earn Wallet Holdings**")
-                earn_display = earn_holdings[
-                    ["symbol", "earn_quantity", "value_usd"]
-                ].copy()
+                earn_display = cast(
+                    pd.DataFrame,
+                    earn_holdings[["symbol", "earn_quantity", "value_usd"]].copy(),
+                )
                 earn_display = earn_display.rename(
                     columns={
                         "symbol": "Asset",
@@ -136,10 +144,14 @@ def _display_wallet_balances(metrics, dashboard=None):
             futures_df["balance"] = pd.to_numeric(
                 futures_df["balance"], errors="coerce"
             )
-            non_zero_futures = futures_df[futures_df["balance"] > 1e-8]
+            non_zero_futures = cast(
+                pd.DataFrame, futures_df[futures_df["balance"] > 1e-8]
+            )
 
             if not non_zero_futures.empty:
-                futures_display = non_zero_futures[["asset", "balance"]].copy()
+                futures_display = cast(
+                    pd.DataFrame, non_zero_futures[["asset", "balance"]].copy()
+                )
                 futures_display = futures_display.rename(
                     columns={"asset": "Asset", "balance": "Balance"}
                 )
@@ -163,10 +175,12 @@ def _display_wallet_balances(metrics, dashboard=None):
         if not funding_df.empty:
             # Filter for non-zero balances
             funding_df["free"] = pd.to_numeric(funding_df["free"], errors="coerce")
-            non_zero_funding = funding_df[funding_df["free"] > 1e-8]
+            non_zero_funding = cast(pd.DataFrame, funding_df[funding_df["free"] > 1e-8])
 
             if not non_zero_funding.empty:
-                funding_display = non_zero_funding[["asset", "free"]].copy()
+                funding_display = cast(
+                    pd.DataFrame, non_zero_funding[["asset", "free"]].copy()
+                )
                 funding_display = funding_display.rename(
                     columns={"asset": "Asset", "free": "Balance"}
                 )
@@ -206,11 +220,13 @@ def _display_wallet_allocation(metrics):
         allocation_df = pd.DataFrame(allocation_data)
 
         # Filter out wallets with zero value for display
-        non_zero_allocation = allocation_df[allocation_df["Value"] > 0]
+        non_zero_allocation = cast(
+            pd.DataFrame, allocation_df[allocation_df["Value"] > 0]
+        )
 
         if not non_zero_allocation.empty:
             # Display as table
-            allocation_display = non_zero_allocation.copy()
+            allocation_display = cast(pd.DataFrame, non_zero_allocation.copy())
             allocation_display["Value"] = allocation_display["Value"].apply(
                 lambda x: f"${x:,.2f}"
             )
@@ -290,7 +306,10 @@ def render_wallets_page(dashboard):
             st.markdown("**Complete Holdings Information**")
 
             # Filter for non-zero holdings
-            non_zero_holdings = holdings_df[holdings_df["total_quantity"] > 1e-8].copy()
+            non_zero_holdings = cast(
+                pd.DataFrame,
+                holdings_df[holdings_df["total_quantity"] > 1e-8].copy(),
+            )
 
             if not non_zero_holdings.empty:
                 # Create a comprehensive display DataFrame with only the most relevant columns
@@ -310,7 +329,9 @@ def render_wallets_page(dashboard):
                 available_columns = [
                     col for col in display_columns if col in non_zero_holdings.columns
                 ]
-                display_df = non_zero_holdings[available_columns].copy()
+                display_df = cast(
+                    pd.DataFrame, non_zero_holdings[available_columns].copy()
+                )
 
                 # Rename columns for clarity
                 column_renames = {
@@ -369,10 +390,12 @@ def render_wallets_page(dashboard):
                     futures_df["balance"] = pd.to_numeric(
                         futures_df["balance"], errors="coerce"
                     )
-                    non_zero_futures = futures_df[futures_df["balance"] > 1e-8]
+                    non_zero_futures = cast(
+                        pd.DataFrame, futures_df[futures_df["balance"] > 1e-8]
+                    )
                 else:
                     # If balance column doesn't exist, show all data
-                    non_zero_futures = futures_df
+                    non_zero_futures = cast(pd.DataFrame, futures_df)
 
                 if not non_zero_futures.empty:
                     # Select only the most relevant columns for display
@@ -382,7 +405,9 @@ def render_wallets_page(dashboard):
                         if col in non_zero_futures.columns:
                             display_columns.append(col)
 
-                    futures_display = non_zero_futures[display_columns].copy()
+                    futures_display = cast(
+                        pd.DataFrame, non_zero_futures[display_columns].copy()
+                    )
 
                     # Rename columns for clarity
                     column_renames = {
@@ -422,17 +447,21 @@ def render_wallets_page(dashboard):
                     funding_df["free"] = pd.to_numeric(
                         funding_df["free"], errors="coerce"
                     )
-                    non_zero_funding = funding_df[funding_df["free"] > 1e-8]
+                    non_zero_funding = cast(
+                        pd.DataFrame, funding_df[funding_df["free"] > 1e-8]
+                    )
                 else:
                     # If free column doesn't exist, check the 'balance' column
                     if "balance" in funding_df.columns:
                         funding_df["balance"] = pd.to_numeric(
                             funding_df["balance"], errors="coerce"
                         )
-                        non_zero_funding = funding_df[funding_df["balance"] > 1e-8]
+                        non_zero_funding = cast(
+                            pd.DataFrame, funding_df[funding_df["balance"] > 1e-8]
+                        )
                     else:
                         # If neither column exists, show all data
-                        non_zero_funding = funding_df
+                        non_zero_funding = cast(pd.DataFrame, funding_df)
 
                 if not non_zero_funding.empty:
                     # Select only the most relevant columns for display
@@ -440,7 +469,9 @@ def render_wallets_page(dashboard):
                         "asset" in non_zero_funding.columns
                         and "free" in non_zero_funding.columns
                     ):
-                        funding_display = non_zero_funding[["asset", "free"]].copy()
+                        funding_display = cast(
+                            pd.DataFrame, non_zero_funding[["asset", "free"]].copy()
+                        )
                         funding_display = funding_display.rename(
                             columns={"asset": "Asset", "free": "Available Balance"}
                         )
@@ -448,13 +479,16 @@ def render_wallets_page(dashboard):
                         "asset" in non_zero_funding.columns
                         and "balance" in non_zero_funding.columns
                     ):
-                        funding_display = non_zero_funding[["asset", "balance"]].copy()
+                        funding_display = cast(
+                            pd.DataFrame,
+                            non_zero_funding[["asset", "balance"]].copy(),
+                        )
                         funding_display = funding_display.rename(
                             columns={"asset": "Asset", "balance": "Available Balance"}
                         )
                     else:
                         # If we can't find the right columns, show what we have
-                        funding_display = non_zero_funding.copy()
+                        funding_display = cast(pd.DataFrame, non_zero_funding.copy())
 
                     # Format numeric columns
                     for col in funding_display.columns:

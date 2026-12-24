@@ -17,7 +17,7 @@ from crypto_portfolio_tracker.utils import clean_export_df
 class Exporter:
     """
     Base class for data exporters.
-    
+
     This abstract base class defines the interface for exporting portfolio data
     to various formats including Excel, CSV, and HTML. It handles common functionality
     such as file path generation and timestamp handling.
@@ -26,7 +26,7 @@ class Exporter:
     def __init__(self, config: Dict[str, Any]):
         """
         Initialize the exporter.
-        
+
         Args:
             config: Configuration dictionary containing export settings
         """
@@ -39,11 +39,11 @@ class Exporter:
     def _get_filepath(self, name_prefix: str, extension: str) -> Path:
         """
         Generate a timestamped filepath for exports.
-        
+
         Args:
             name_prefix: Prefix for the filename
             extension: File extension (e.g., "xlsx", "csv", "html")
-            
+
         Returns:
             Path: Full path to the export file
         """
@@ -55,10 +55,10 @@ class Exporter:
         """
         Prepare DataFrame for export with proper timestamp handling.
         This incorporates the Web UI's robust timestamp handling logic.
-        
+
         Args:
             df: DataFrame to prepare for export
-            
+
         Returns:
             pd.DataFrame: Prepared DataFrame with timezone-naive timestamps
         """
@@ -74,14 +74,14 @@ class Exporter:
 
         return export_df
 
-    def export(self, data: Any, **kwargs):
+    def export(self, metrics: Optional[Dict[str, Any]] = None, **kwargs):
         """
         Base export method to be overridden by subclasses.
-        
+
         Args:
             data: Data to export
             **kwargs: Additional export parameters
-            
+
         Raises:
             NotImplementedError: Must be implemented by subclasses
         """
@@ -95,7 +95,7 @@ class ExcelExporter(Exporter):
         super().__init__(config)
         self.excel_config = self.config.get("formats", {}).get("excel", {})
 
-    def export(self, **kwargs):
+    def export(self, metrics: Optional[Dict[str, Any]] = None, **kwargs):
         """Exports data to Excel with proper timestamp handling."""
         if not self.excel_config.get("enabled", True):
             self.logger.info("Excel export is disabled.")
@@ -127,7 +127,7 @@ class ExcelExporter(Exporter):
             else:
                 # Original portfolio report logic
                 filepath = self._get_filepath("portfolio_report", "xlsx")
-                metrics = kwargs.get("metrics", {})
+                metrics = metrics or {}
                 summary_df = kwargs.get("summary_df")
 
                 # Clean DataFrames before export
@@ -167,7 +167,7 @@ class CsvExporter(Exporter):
         super().__init__(config)
         self.csv_config = self.config.get("formats", {}).get("csv", {})
 
-    def export(self, **kwargs):
+    def export(self, metrics: Optional[Dict[str, Any]] = None, **kwargs):
         """Exports data to CSV with proper timestamp handling."""
         if not self.csv_config.get("enabled", True):
             self.logger.info("CSV export is disabled.")
@@ -199,7 +199,7 @@ class CsvExporter(Exporter):
             else:
                 # Original portfolio report logic
                 filepath = self._get_filepath("portfolio_report", "csv")
-                metrics = kwargs.get("metrics", {})
+                metrics = metrics or {}
                 summary_df = kwargs.get("summary_df")
 
                 # Clean DataFrames before export
@@ -217,7 +217,7 @@ class CsvExporter(Exporter):
                         summary_data.append([key, str(value)])
 
                 summary_df_export = pd.DataFrame(
-                    summary_data, columns=["Metric", "Value"]
+                    summary_data, columns=pd.Index(["Metric", "Value"])
                 )
                 summary_df_export.to_csv(filepath, index=False)
                 self.logger.info(f"CSV report exported successfully to: {filepath}")
@@ -238,7 +238,7 @@ class HtmlExporter(Exporter):
         templates_path.mkdir(exist_ok=True, parents=True)
         self.jinja_env = Environment(loader=FileSystemLoader(templates_path))
 
-    def export(self, metrics: Dict[str, Any], **kwargs):
+    def export(self, metrics: Optional[Dict[str, Any]] = None, **kwargs):
         """Exports portfolio metrics and holdings to an HTML file."""
         if not self.html_config.get("enabled", True):
             self.logger.info("HTML export is disabled.")
@@ -254,7 +254,7 @@ class HtmlExporter(Exporter):
         try:
             template = self.jinja_env.get_template("report_template.html")
             html_content = template.render(
-                metrics=metrics,
+                metrics=metrics or {},
                 holdings_table=holdings_df.to_html(
                     index=False, classes="table table-striped"
                 )

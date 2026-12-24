@@ -7,7 +7,7 @@ import streamlit as st
 def inject_custom_css():
     """
     Inject the CSS styles used across the UI.
-    
+
     This function adds custom CSS styling to the Streamlit application to
     improve the visual appearance and user experience. It includes styles
     for headers, metric cards, buttons, and other UI elements.
@@ -146,15 +146,20 @@ def initialize_page_state(page_name, keys_to_clear=None):
         keys_to_clear (list): Optional list of additional page-specific keys to clear
     """
     # Default keys to clear for all pages
-    default_keys = ['preview_file']
+    default_keys = ["preview_file"]
 
     # Combine default and page-specific keys
     all_keys_to_clear = default_keys + (keys_to_clear or [])
 
     # Clear previous page state if coming from another page
-    if 'current_page' in st.session_state and st.session_state.current_page != page_name:
+    if (
+        "current_page" in st.session_state
+        and st.session_state.current_page != page_name
+    ):
         for key in list(st.session_state.keys()):
-            if key in all_keys_to_clear or key.startswith(f'{page_name}_'):
+            if key in all_keys_to_clear or (
+                isinstance(key, str) and key.startswith(f"{page_name}_")
+            ):
                 del st.session_state[key]
 
     # Set current page

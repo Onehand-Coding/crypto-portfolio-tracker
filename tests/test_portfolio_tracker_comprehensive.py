@@ -2,13 +2,12 @@
 Comprehensive tests for the CryptoPortfolioTracker.
 """
 
-import pytest
-import pandas as pd
-from unittest.mock import patch, AsyncMock, Mock
 from pathlib import Path
-from datetime import datetime
+from unittest.mock import AsyncMock, patch
 
-from crypto_portfolio_tracker.portfolio_tracker import CryptoPortfolioTracker
+import pandas as pd
+import pytest
+
 from crypto_portfolio_tracker.exceptions import NetworkOperationError
 
 
@@ -54,7 +53,7 @@ class TestCryptoPortfolioTracker:
             # Mock the fetcher methods to return empty data
             with patch.object(tracker, "fetcher") as mock_fetcher:
                 mock_fetcher.fetch_binance_balances.return_value = pd.DataFrame(
-                    columns=["symbol", "quantity", "value_usd"]
+                    columns=pd.Index(["symbol", "quantity", "value_usd"])
                 )
                 mock_fetcher.fetch_futures_balance.return_value = []
                 mock_fetcher.fetch_funding_balance.return_value = []

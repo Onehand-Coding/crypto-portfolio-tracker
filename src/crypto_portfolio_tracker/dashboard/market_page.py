@@ -3,10 +3,12 @@ import asyncio
 
 from pathlib import Path
 from datetime import datetime
+from typing import cast
 
 import numpy as np
 import pandas as pd
 import streamlit as st
+import streamlit.components.v1 as components
 import matplotlib.pyplot as plt
 
 from crypto_portfolio_tracker.dashboard import utils as ui_utils
@@ -16,19 +18,17 @@ from crypto_portfolio_tracker.crypto_trend_analyzer import CryptoTrendAnalyzer
 def render_market_page(dashboard):
     """
     Render the market trends page.
-    
+
     This page displays cryptocurrency market analysis including trend reports,
     technical indicators, and price charts. It allows users to view market data
     across different timeframes and export analysis reports in various formats.
-    
+
     Args:
         dashboard (Dashboard): The main dashboard controller instance
     """
 
     # Clear previous page state if coming from another page
-    keys_to_clear = [
-        "current_chart_symbol", "unified_chart_coin_select"
-    ]
+    keys_to_clear = ["current_chart_symbol", "unified_chart_coin_select"]
     ui_utils.initialize_page_state("market", keys_to_clear)
 
     st.markdown("## 📈 Market Trends")
@@ -58,7 +58,9 @@ def render_market_page(dashboard):
             st.warning(f"No data available for {symbol}.")
             return
 
-        indicator_df = analyzer._calculate_indicators(data, settings)
+        indicator_df = cast(
+            pd.DataFrame, analyzer._calculate_indicators(data, settings)
+        )
         # Defensive: ensure index is datetime, sorted, unique, and not NaT
         if indicator_df is None or indicator_df.empty:
             st.warning("Not enough data for indicators.")
@@ -66,9 +68,12 @@ def render_market_page(dashboard):
         if not pd.api.types.is_datetime64_any_dtype(indicator_df.index):
             st.warning("Data index is not datetime. Cannot plot.")
             return
-        indicator_df = indicator_df[~indicator_df.index.duplicated(keep="first")]
-        indicator_df = indicator_df[~indicator_df.index.isna()]
-        indicator_df = indicator_df.sort_index()
+        indicator_df = cast(
+            pd.DataFrame,
+            indicator_df[~indicator_df.index.duplicated(keep="first")],
+        )
+        indicator_df = cast(pd.DataFrame, indicator_df[~indicator_df.index.isna()])
+        indicator_df = cast(pd.DataFrame, indicator_df.sort_index())
 
         # Require a minimum number of rows for meaningful plotting
         min_required_rows = 30
@@ -88,7 +93,7 @@ def render_market_page(dashboard):
         # Check for all-NaN in the columns you want to plot
         plot_cols = ["Close"]
         if all(
-            indicator_df[col].dropna().empty
+            bool(cast(pd.Series, indicator_df[col]).dropna().empty)
             for col in plot_cols
             if col in indicator_df.columns
         ):
@@ -135,8 +140,8 @@ def render_market_page(dashboard):
         # Support/Resistance (last value)
         if "Low" in indicator_df.columns and "High" in indicator_df.columns:
             window = 30 if len(indicator_df) > 30 else len(indicator_df)
-            support = indicator_df["Low"].tail(window).min()
-            resistance = indicator_df["High"].tail(window).max()
+            support = cast(pd.Series, indicator_df["Low"]).tail(window).min()
+            resistance = cast(pd.Series, indicator_df["High"]).tail(window).max()
             axs[0].axhline(support, color="red", linestyle="--", label="Support")
             axs[0].axhline(
                 resistance, color="purple", linestyle="--", label="Resistance"
@@ -184,7 +189,7 @@ def render_market_page(dashboard):
         else:
             axs[2].text(0.5, 0.5, "No MACD data", ha="center", va="center")
 
-        plt.tight_layout(rect=[0, 0, 1, 0.97])
+        plt.tight_layout(rect=(0, 0, 1, 0.97))
         st.pyplot(fig)
 
     # 3. Timeframe selector
@@ -395,9 +400,7 @@ def render_market_page(dashboard):
             elif filetype == "JSON":
                 st.json(json.load(open(preview_file)))
             elif filetype == "HTML":
-                st.components.v1.html(
-                    preview_file.read_text(), height=800, scrolling=True
-                )
+                components.html(preview_file.read_text(), height=800, scrolling=True)
         except Exception as e:
             st.error(f"Could not preview file: {str(e)}")
 

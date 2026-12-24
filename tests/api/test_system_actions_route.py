@@ -35,20 +35,25 @@ def _snapshot_store(mock_read_context):
     store: list[dict] = []
 
     def _save(**kwargs):
-        store.append({
-            "timestamp": kwargs["timestamp"],
-            "total_value_usd": kwargs["total_value"],
-            "total_cost_basis_usd": kwargs["total_cost_basis"],
-            "unrealized_pl_usd": kwargs["unrealized_pl"],
-            "unrealized_pl_percent": kwargs["unrealized_pl_percent"],
-        })
+        store.append(
+            {
+                "timestamp": kwargs["timestamp"],
+                "total_value_usd": kwargs["total_value"],
+                "total_cost_basis_usd": kwargs["total_cost_basis"],
+                "unrealized_pl_usd": kwargs["unrealized_pl"],
+                "unrealized_pl_percent": kwargs["unrealized_pl_percent"],
+            }
+        )
 
     mock_read_context.db_manager.save_portfolio_snapshot.side_effect = _save
-    mock_read_context.db_manager.get_all_snapshots.side_effect = lambda: pd.DataFrame(store)
+    mock_read_context.db_manager.get_all_snapshots.side_effect = lambda: pd.DataFrame(
+        store
+    )
     return store
 
 
 # --- snapshot save ---
+
 
 def test_snapshot_save_persists_cached_metrics(mock_read_context):
     _seed_cache(mock_read_context)
@@ -80,13 +85,16 @@ def test_snapshot_save_without_cache_is_422(mock_read_context):
 
 def test_snapshot_save_failure_is_reported_not_500(mock_read_context):
     _seed_cache(mock_read_context)
-    mock_read_context.db_manager.save_portfolio_snapshot.side_effect = Exception("disk full")
+    mock_read_context.db_manager.save_portfolio_snapshot.side_effect = Exception(
+        "disk full"
+    )
     body = TestClient(app).post("/api/system/snapshot/save").json()
     assert body["saved"] is False
     assert "disk full" in (body["error"] or "")
 
 
 # --- resources ---
+
 
 def test_resources_reports_host_figures(mock_read_context):
     body = TestClient(app).get("/api/system/resources").json()
@@ -97,6 +105,7 @@ def test_resources_reports_host_figures(mock_read_context):
 
 
 # --- connections ---
+
 
 def _tracker(binance_client, btc_price: float | None = 65000.0, coingecko_error=None):
     tracker = Mock()
@@ -164,6 +173,7 @@ def test_connections_is_post_only():
 def test_connections_empty_price_is_not_a_zero_btc_price():
     _tracker(Mock(), btc_price=None)
     tracker = deps._tracker
+    assert tracker is not None
     tracker.enricher.get_current_prices = AsyncMock(return_value={})
     body = TestClient(app).post("/api/system/connections").json()
     assert body["coingecko"]["ok"] is False
