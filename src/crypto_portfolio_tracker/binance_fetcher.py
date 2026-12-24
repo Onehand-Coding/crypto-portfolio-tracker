@@ -1380,6 +1380,14 @@ class BinanceFetcher:
             self.logger.error(f"Error fetching dividend history: {e}")
         return raw_transactions
 
+    @staticmethod
+    def _response_rows(response: Any) -> List[Any]:
+        """Return rows from a Binance response that wraps lists in {'rows': [...]}."""
+        if isinstance(response, dict):
+            rows = response.get("rows", [])
+            return rows if isinstance(rows, list) else []
+        return response or []
+
     def fetch_staking_history(
         self,
         source_name: str,
@@ -1461,7 +1469,7 @@ class BinanceFetcher:
                 startTime=start_ms,
                 endTime=end_ms
             )
-            for item in history:
+            for item in self._response_rows(history):
                 timestamp = pd.to_datetime(item.get("time"), unit="ms", utc=True)
                 if pd.isna(timestamp):
                     continue
@@ -1486,7 +1494,7 @@ class BinanceFetcher:
                 startTime=start_ms,
                 endTime=end_ms
             )
-            for item in redemptions:
+            for item in self._response_rows(redemptions):
                 timestamp = pd.to_datetime(item.get("time"), unit="ms", utc=True)
                 if pd.isna(timestamp):
                     continue
@@ -1511,7 +1519,7 @@ class BinanceFetcher:
                 startTime=start_ms,
                 endTime=end_ms
             )
-            for item in rewards:
+            for item in self._response_rows(rewards):
                 timestamp = pd.to_datetime(item.get("time"), unit="ms", utc=True)
                 if pd.isna(timestamp):
                     continue
@@ -1544,7 +1552,7 @@ class BinanceFetcher:
                 startTime=start_ms,
                 endTime=end_ms
             )
-            for item in history:
+            for item in self._response_rows(history):
                 timestamp = pd.to_datetime(item.get("time"), unit="ms", utc=True)
                 if pd.isna(timestamp):
                     continue
@@ -1569,7 +1577,7 @@ class BinanceFetcher:
                 startTime=start_ms,
                 endTime=end_ms
             )
-            for item in redemptions:
+            for item in self._response_rows(redemptions):
                 timestamp = pd.to_datetime(item.get("time"), unit="ms", utc=True)
                 if pd.isna(timestamp):
                     continue
@@ -1594,7 +1602,7 @@ class BinanceFetcher:
                 startTime=start_ms,
                 endTime=end_ms
             )
-            for item in rewards:
+            for item in self._response_rows(rewards):
                 timestamp = pd.to_datetime(item.get("time"), unit="ms", utc=True)
                 if pd.isna(timestamp):
                     continue
@@ -1618,15 +1626,20 @@ class BinanceFetcher:
     def _fetch_general_staking_rewards(
         self, start_ms: int, end_ms: int
     ) -> List[Dict[str, Any]]:
-        """Fetch general staking rewards history (non-ETH/SOL)."""
+        """Fetch general staking rewards history (non-ETH/SOL, US only)."""
         txs = []
-        
+        if getattr(self.binance_client, "tld", "com") != "us":
+            self.logger.debug(
+                "Skipping general staking rewards: endpoint is only available on binance.us."
+            )
+            return txs
+
         try:
             rewards = self.binance_client.get_staking_rewards_history_us(
                 startTime=start_ms,
                 endTime=end_ms
             )
-            for item in rewards:
+            for item in self._response_rows(rewards):
                 timestamp = pd.to_datetime(item.get("time"), unit="ms", utc=True)
                 if pd.isna(timestamp):
                     continue

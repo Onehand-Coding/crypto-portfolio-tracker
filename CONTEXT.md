@@ -304,6 +304,13 @@ the deprecated Simple Earn rewards endpoint is deliberately non-blocking.
   in `_get_30day_chunks()`.
 - `/sapi/v1/staking/history` is deprecated. ETH and SOL staking use their own
   endpoints; failures there are logged at WARNING, not ERROR, deliberately.
+- **Staking responses wrap rows and the general endpoint is US-only.** The
+  ETH/SOL staking APIs return `{"rows": [...]}` dicts, not lists; parse them
+  through `_response_rows()`. The general staking rewards endpoint only exists
+  on binance.us and is skipped unless `client.tld == "us"`. Iterating the dict
+  or calling the US endpoint on the global client records a sync failure, which
+  marks every sync partial and silently freezes the derived FIFO holdings
+  refresh in `run_full_sync`.
 - The Simple Earn *rewards* endpoint is deprecated. With auto-earn, rewards
   compound rather than appearing as separate transactions.
 - Connection pool defaults are too small; the client raises them and adds
