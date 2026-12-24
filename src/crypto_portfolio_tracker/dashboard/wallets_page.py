@@ -16,6 +16,13 @@ from crypto_portfolio_tracker.dashboard.components.transfer_widget import (
 from crypto_portfolio_tracker.utils import format_usd, parse_df_string
 
 
+def _safe_float(value, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
 def _display_wallet_balances(metrics, dashboard=None):
     """Display wallet balances in a structured format with clear separation."""
 
@@ -101,10 +108,10 @@ def _display_wallet_balances(metrics, dashboard=None):
                 )
                 # Format the columns
                 spot_display["Quantity"] = spot_display["Quantity"].apply(
-                    lambda x: f"{float(x):,.8f}" if pd.notna(x) else "0.00000000"
+                    lambda x: f"{_safe_float(x):,.8f}" if pd.notna(x) else "0.00000000"
                 )
                 spot_display["Value (USD)"] = spot_display["Value (USD)"].apply(
-                    lambda x: f"${float(x):,.2f}" if pd.notna(x) else "$0.00"
+                    lambda x: f"${_safe_float(x):,.2f}" if pd.notna(x) else "$0.00"
                 )
                 st.dataframe(spot_display, use_container_width=True)
 
@@ -123,10 +130,10 @@ def _display_wallet_balances(metrics, dashboard=None):
                 )
                 # Format the columns
                 earn_display["Quantity"] = earn_display["Quantity"].apply(
-                    lambda x: f"{float(x):,.8f}" if pd.notna(x) else "0.00000000"
+                    lambda x: f"{_safe_float(x):,.8f}" if pd.notna(x) else "0.00000000"
                 )
                 earn_display["Value (USD)"] = earn_display["Value (USD)"].apply(
-                    lambda x: f"${float(x):,.2f}" if pd.notna(x) else "$0.00"
+                    lambda x: f"${_safe_float(x):,.2f}" if pd.notna(x) else "$0.00"
                 )
                 st.dataframe(earn_display, use_container_width=True)
         else:
@@ -157,7 +164,7 @@ def _display_wallet_balances(metrics, dashboard=None):
                 )
                 # Format numeric values as strings for left alignment
                 futures_display["Balance"] = futures_display["Balance"].apply(
-                    lambda x: f"{float(x):,.8f}" if pd.notna(x) else "0.00000000"
+                    lambda x: f"{_safe_float(x):,.8f}" if pd.notna(x) else "0.00000000"
                 )
                 st.dataframe(futures_display, use_container_width=True)
             else:
@@ -186,7 +193,7 @@ def _display_wallet_balances(metrics, dashboard=None):
                 )
                 # Format numeric values as strings for left alignment
                 funding_display["Balance"] = funding_display["Balance"].apply(
-                    lambda x: f"{float(x):,.8f}" if pd.notna(x) else "0.00000000"
+                    lambda x: f"{_safe_float(x):,.8f}" if pd.notna(x) else "0.00000000"
                 )
                 st.dataframe(funding_display, use_container_width=True)
             else:
@@ -352,25 +359,27 @@ def render_wallets_page(dashboard):
                     if col != "Asset":  # Don't format the asset name column
                         if "Quantity" in col:
                             display_df[col] = display_df[col].apply(
-                                lambda x: f"{float(x):,.8f}"
+                                lambda x: f"{_safe_float(x):,.8f}"
                                 if pd.notna(x)
                                 else "0.00000000"
                             )
                         elif "USD" in col or "Cost Basis" in col:
                             display_df[col] = display_df[col].apply(
-                                lambda x: f"${float(x):,.2f}"
+                                lambda x: f"${_safe_float(x):,.2f}"
                                 if pd.notna(x)
                                 else "$0.00"
                             )
                         elif "P/L %" in col:
                             display_df[col] = display_df[col].apply(
-                                lambda x: f"{float(x):+.2f}%"
+                                lambda x: f"{_safe_float(x):+.2f}%"
                                 if pd.notna(x)
                                 else "0.00%"
                             )
                         else:
                             display_df[col] = display_df[col].apply(
-                                lambda x: f"{float(x):,.2f}" if pd.notna(x) else "0.00"
+                                lambda x: f"{_safe_float(x):,.2f}"
+                                if pd.notna(x)
+                                else "0.00"
                             )
 
                 st.dataframe(display_df, use_container_width=True)
@@ -423,7 +432,7 @@ def render_wallets_page(dashboard):
                     for col in futures_display.columns:
                         if col != "Asset":  # Don't format the asset name column
                             futures_display[col] = futures_display[col].apply(
-                                lambda x: f"{float(x):,.8f}"
+                                lambda x: f"{_safe_float(x):,.8f}"
                                 if pd.notna(x)
                                 else "0.00000000"
                             )
@@ -494,7 +503,7 @@ def render_wallets_page(dashboard):
                     for col in funding_display.columns:
                         if col != "Asset":  # Don't format the asset name column
                             funding_display[col] = funding_display[col].apply(
-                                lambda x: f"{float(x):,.8f}"
+                                lambda x: f"{_safe_float(x):,.8f}"
                                 if pd.notna(x)
                                 else "0.00000000"
                             )

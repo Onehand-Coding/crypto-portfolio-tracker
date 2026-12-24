@@ -363,17 +363,20 @@ def render_market_page(dashboard):
             st.rerun()
 
     with col_download:
-        with open(selected_export, "rb") as f:
-            file_bytes = f.read()
-            st.download_button(
-                label="⬇️ Download",
-                data=file_bytes,
-                file_name=selected_export.name,
-                mime=f"text/{selected_export.suffix[1:].lower()}"
-                if selected_export.suffix != ".json"
-                else "application/json",
-                use_container_width=True,
-            )
+        try:
+            with open(selected_export, "rb") as f:
+                file_bytes = f.read()
+                st.download_button(
+                    label="⬇️ Download",
+                    data=file_bytes,
+                    file_name=selected_export.name,
+                    mime=f"text/{selected_export.suffix[1:].lower()}"
+                    if selected_export.suffix != ".json"
+                    else "application/json",
+                    use_container_width=True,
+                )
+        except Exception as e:
+            st.error(f"Failed to read export file: {e}")
 
     with col_delete:
         if st.button("🗑️ Delete", use_container_width=True):

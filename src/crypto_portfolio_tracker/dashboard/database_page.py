@@ -52,13 +52,16 @@ def render_database_page(dashboard):
 
             col1, col2, col3 = st.columns(3)
             with col1:
-                with open(backup_path, "rb") as f:
-                    st.download_button(
-                        "Download",
-                        f,
-                        file_name=selected_backup,
-                        use_container_width=True,
-                    )
+                try:
+                    with open(backup_path, "rb") as f:
+                        st.download_button(
+                            "Download",
+                            f,
+                            file_name=selected_backup,
+                            use_container_width=True,
+                        )
+                except Exception as e:
+                    st.error(f"Failed to read backup: {e}")
             with col2:
                 if st.button(
                     "Delete",
@@ -151,17 +154,20 @@ def render_database_page(dashboard):
                     st.session_state.preview_file = selected_export
                     st.rerun()
             with col2:
-                with open(selected_export, "rb") as f:
-                    file_bytes = f.read()
-                    st.download_button(
-                        label="⬇️ Download",
-                        data=file_bytes,
-                        file_name=selected_export.name,
-                        mime=f"text/{selected_export.suffix[1:].lower()}"
-                        if selected_export.suffix == ".csv"
-                        else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        use_container_width=True,
-                    )
+                try:
+                    with open(selected_export, "rb") as f:
+                        file_bytes = f.read()
+                        st.download_button(
+                            label="⬇️ Download",
+                            data=file_bytes,
+                            file_name=selected_export.name,
+                            mime=f"text/{selected_export.suffix[1:].lower()}"
+                            if selected_export.suffix == ".csv"
+                            else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            use_container_width=True,
+                        )
+                except Exception as e:
+                    st.error(f"Failed to read export file: {e}")
             with col3:
                 if st.button("🗑️ Delete", use_container_width=True):
                     try:
