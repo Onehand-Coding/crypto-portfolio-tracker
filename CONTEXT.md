@@ -311,6 +311,10 @@ the deprecated Simple Earn rewards endpoint is deliberately non-blocking.
   or calling the US endpoint on the global client records a sync failure, which
   marks every sync partial and silently freezes the derived FIFO holdings
   refresh in `run_full_sync`.
+- **python-binance reads `client.timestamp_offset`, not `_server_time_offset`.**
+  Assigning the private name logs a resync while requests keep signing with the
+  old offset. `BinanceFetcher` now sets `timestamp_offset`;
+  `DataSynchronizer._sync_binance_client_time` still assigns the old attribute.
 - The Simple Earn *rewards* endpoint is deprecated. With auto-earn, rewards
   compound rather than appearing as separate transactions.
 - Connection pool defaults are too small; the client raises them and adds

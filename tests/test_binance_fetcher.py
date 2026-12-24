@@ -1,3 +1,4 @@
+import time
 from unittest.mock import MagicMock
 
 import pytest
@@ -142,3 +143,16 @@ def test_general_staking_rewards_parses_rows_on_us_client(mock_symbol_mapper):
     assert txs[0]["tx_type"] == "STAKING_INTEREST"
     assert txs[0]["raw_data"] == {"symbol": "ETH", "quantity": 0.01}
     assert fetcher._sync_fetch_failed is False
+
+
+def test_resync_time_updates_python_binance_timestamp_offset(mock_symbol_mapper):
+    """Python-binance reads timestamp_offset, not _server_time_offset."""
+    client = MagicMock()
+    client.timestamp_offset = 0
+    server_ms = int(time.time() * 1000) + 5000
+    client.get_server_time.return_value = {"serverTime": server_ms}
+    fetcher = _staking_fetcher(client, mock_symbol_mapper)
+
+    fetcher._resync_time()
+
+    assert 4900 <= client.timestamp_offset <= 5100

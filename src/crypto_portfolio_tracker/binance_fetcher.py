@@ -1,16 +1,17 @@
 # src/binance_fetcher.py
 
-import time
-import logging
 import datetime
-from typing import List, Dict, Any, Optional
+import logging
+import time
+from typing import Any, Callable, Dict, List, Optional, cast
 
 import pandas as pd
+import requests
 from binance.client import Client
 from binance.exceptions import BinanceAPIException
 
-from .symbol_mapper import SymbolMapper
 from .exceptions import NetworkOperationError
+from .symbol_mapper import SymbolMapper
 
 
 class BinanceFetcher:
@@ -65,7 +66,9 @@ class BinanceFetcher:
     def _record_sync_fetch_failure(self) -> None:
         self._sync_fetch_failed = True
 
-    def _handle_binance_api_exception(self, e: BinanceAPIException, context: str = "") -> bool:
+    def _handle_binance_api_exception(
+        self, e: BinanceAPIException, context: str = ""
+    ) -> bool:
         """
         Centralized error handling for Binance API exceptions.
 
@@ -76,28 +79,38 @@ class BinanceFetcher:
         Returns:
             bool: True if the error is recoverable and retry might help, False otherwise
         """
-        error_code = getattr(e, 'code', None)
+        error_code = getattr(e, "code", None)
         error_msg = str(e)
 
         # Log the error with context
-        self.logger.error(f"Binance API Error {context}: {error_msg} (Code: {error_code})")
+        self.logger.error(
+            f"Binance API Error {context}: {error_msg} (Code: {error_code})"
+        )
 
         # Handle specific error codes
         if error_code == -1021:
             # Timestamp out of recvWindow - try to resync time
-            self.logger.warning(f"Timestamp sync issue {context}. Attempting to resync...")
+            self.logger.warning(
+                f"Timestamp sync issue {context}. Attempting to resync..."
+            )
             self._resync_time()
             return True  # Indicate we can retry
 
         elif error_code == -2015:
             # Invalid API key/permissions
-            self.logger.error(f"API key/permission error {context}. Check your API credentials.")
-            print("❌ Binance API error: Invalid API-key, IP, or permissions for action. Please check your API credentials and permissions.")
+            self.logger.error(
+                f"API key/permission error {context}. Check your API credentials."
+            )
+            print(
+                "❌ Binance API error: Invalid API-key, IP, or permissions for action. Please check your API credentials and permissions."
+            )
             return False  # Don't retry
 
         elif error_code == -1121:
             # Invalid symbol
-            self.logger.debug(f"Invalid symbol {context}. This might be a temporary issue.")
+            self.logger.debug(
+                f"Invalid symbol {context}. This might be a temporary issue."
+            )
             return False  # Don't retry
 
         elif error_code in [-6001, -11001]:
@@ -105,14 +118,18 @@ class BinanceFetcher:
             self.logger.debug(f"Asset not supported for Simple Earn {context}.")
             return False  # Don't retry
 
-        elif "not supported" in error_msg.lower() or "invalid asset" in error_msg.lower():
+        elif (
+            "not supported" in error_msg.lower() or "invalid asset" in error_msg.lower()
+        ):
             # Handle string-based error messages for unsupported assets
             self.logger.debug(f"Asset not supported {context}: {error_msg}")
             return False  # Don't retry
 
         else:
             # Unknown error - log and don't retry by default
-            self.logger.error(f"Unhandled Binance API error {context}: {error_msg} (Code: {error_code})")
+            self.logger.error(
+                f"Unhandled Binance API error {context}: {error_msg} (Code: {error_code})"
+            )
             return False  # Don't retry by default
 
     def _get_start_end_timestamps(
@@ -151,7 +168,7 @@ class BinanceFetcher:
         end_ts: int,
     ) -> list[tuple[int, int]]:
         """Split a time range into 30-day chunks to stay within Binance API limits.
-        
+
         Binance Simple Earn endpoints have a 30-day max time range.
         """
         chunks = []
@@ -164,30 +181,30 @@ class BinanceFetcher:
 
     def _fetch_in_30day_chunks(
         self,
-        fetch_func: callable,
+        fetch_func: Callable[[int, int], List[Any]],
         source_name: str,
         start_ts: int,
         end_ts: int,
     ) -> list:
         """Fetch data in 30-day chunks to avoid 'Query time range too large' errors.
-        
+
         Args:
             fetch_func: Function to call for each chunk. Must accept (start_ms, end_ms) parameters.
             source_name: Name for logging purposes.
             start_ts: Start timestamp in milliseconds.
             end_ts: End timestamp in milliseconds.
-            
+
         Returns:
             List of all transactions from all chunks.
         """
         chunks = self._get_30day_chunks(start_ts, end_ts)
         all_transactions = []
-        
+
         for i, (chunk_start, chunk_end) in enumerate(chunks):
             self.logger.debug(
-                f"[{source_name}] Fetching chunk {i+1}/{len(chunks)}: "
-                f"{datetime.datetime.fromtimestamp(chunk_start/1000, tz=datetime.timezone.utc).strftime('%Y-%m-%d')} to "
-                f"{datetime.datetime.fromtimestamp(chunk_end/1000, tz=datetime.timezone.utc).strftime('%Y-%m-%d')}"
+                f"[{source_name}] Fetching chunk {i + 1}/{len(chunks)}: "
+                f"{datetime.datetime.fromtimestamp(chunk_start / 1000, tz=datetime.timezone.utc).strftime('%Y-%m-%d')} to "
+                f"{datetime.datetime.fromtimestamp(chunk_end / 1000, tz=datetime.timezone.utc).strftime('%Y-%m-%d')}"
             )
             try:
                 chunk_transactions = fetch_func(chunk_start, chunk_end)
@@ -196,9 +213,9 @@ class BinanceFetcher:
             except Exception as e:
                 self._record_sync_fetch_failure()
                 self.logger.warning(
-                    f"[{source_name}] Error fetching chunk {i+1}/{len(chunks)}: {e}"
+                    f"[{source_name}] Error fetching chunk {i + 1}/{len(chunks)}: {e}"
                 )
-        
+
         return all_transactions
 
     def _fetch_paginated_history(
@@ -241,7 +258,7 @@ class BinanceFetcher:
             self.logger.warning(
                 "Binance client not initialized. Cannot fetch Spot balances."
             )
-            return pd.DataFrame(columns=["symbol", "quantity"])
+            return pd.DataFrame(columns=pd.Index(["symbol", "quantity"]))
 
         try:
             self.logger.info(
@@ -250,7 +267,7 @@ class BinanceFetcher:
             server_time = self.binance_client.get_server_time()["serverTime"]
             local_time = int(time.time() * 1000)
             time_offset = server_time - local_time
-            self.binance_client._server_time_offset = time_offset
+            self.binance_client.timestamp_offset = time_offset
             self.logger.info(
                 f"Time re-synchronized for balance fetch. Offset: {time_offset}ms."
             )
@@ -273,7 +290,7 @@ class BinanceFetcher:
                 balances_raw = account_info.get("balances", [])
                 if not balances_raw:
                     self.logger.info("Fetched 0 balances from Binance Spot wallet.")
-                    return pd.DataFrame(columns=["symbol", "quantity"])
+                    return pd.DataFrame(columns=pd.Index(["symbol", "quantity"]))
 
                 processed_balances = []
                 for b in balances_raw:
@@ -306,14 +323,16 @@ class BinanceFetcher:
                             )
 
                 if not processed_balances:
-                    return pd.DataFrame(columns=["symbol", "quantity"])
+                    return pd.DataFrame(columns=pd.Index(["symbol", "quantity"]))
 
                 df = pd.DataFrame(processed_balances)
                 # Consolidate any duplicate symbols (e.g. from LD-prefixed assets)
                 df = df.groupby("symbol", as_index=False)["quantity"].sum()
 
-                self.logger.debug(f"Fetched and consolidated {len(df)} non-zero balances.")
-                return df
+                self.logger.debug(
+                    f"Fetched and consolidated {len(df)} non-zero balances."
+                )
+                return cast(pd.DataFrame, df)
 
             except BinanceAPIException as e:
                 # Use our centralized error handling
@@ -321,14 +340,20 @@ class BinanceFetcher:
                     # For recoverable errors, retry
                     retries -= 1
                     if retries > 0:
-                        self.logger.info(f"Retrying balance fetch in {wait_time_seconds}s... ({retries} retries left)")
+                        self.logger.info(
+                            f"Retrying balance fetch in {wait_time_seconds}s... ({retries} retries left)"
+                        )
                         time.sleep(wait_time_seconds)
                     else:
-                        self.logger.error("Failed to fetch Spot balances after multiple retries.")
+                        self.logger.error(
+                            "Failed to fetch Spot balances after multiple retries."
+                        )
                         break
                 else:
                     # For non-recoverable errors, don't retry
-                    self.logger.error(f"Non-recoverable Binance API Error fetching Spot balances: {e}")
+                    self.logger.error(
+                        f"Non-recoverable Binance API Error fetching Spot balances: {e}"
+                    )
                     break
             except (
                 requests.exceptions.ReadTimeout,
@@ -351,7 +376,7 @@ class BinanceFetcher:
                 )
                 break
 
-        return pd.DataFrame(columns=["symbol", "quantity"])
+        return pd.DataFrame(columns=pd.Index(["symbol", "quantity"]))
 
     def fetch_binance_transactions(
         self,
@@ -446,7 +471,9 @@ class BinanceFetcher:
                             else:
                                 self._record_sync_fetch_failure()
                                 # For other API errors, use our centralized handling
-                                if self._handle_binance_api_exception(e, f"fetching trades for {pair} in {source_name}"):
+                                if self._handle_binance_api_exception(
+                                    e, f"fetching trades for {pair} in {source_name}"
+                                ):
                                     # If recoverable, we could retry, but for now just log and continue
                                     self.logger.warning(
                                         f"[{source_name}] Recoverable API Error for {pair}, continuing with other pairs: {e}"
@@ -513,7 +540,9 @@ class BinanceFetcher:
             return raw_transactions
         except BinanceAPIException as e:
             # Use our centralized error handling
-            if self._handle_binance_api_exception(e, f"fetching deposit history for {source_name}"):
+            if self._handle_binance_api_exception(
+                e, f"fetching deposit history for {source_name}"
+            ):
                 # If error is recoverable, try once more
                 try:
                     for deposit in self.binance_client.get_deposit_history(
@@ -602,7 +631,9 @@ class BinanceFetcher:
             return raw_transactions
         except BinanceAPIException as e:
             # Use our centralized error handling
-            if self._handle_binance_api_exception(e, f"fetching withdrawal history for {source_name}"):
+            if self._handle_binance_api_exception(
+                e, f"fetching withdrawal history for {source_name}"
+            ):
                 # If error is recoverable, try once more
                 try:
                     for withdrawal in self.binance_client.get_withdraw_history(
@@ -729,7 +760,9 @@ class BinanceFetcher:
             return raw_transactions
         except BinanceAPIException as e:
             # Use our centralized error handling
-            if self._handle_binance_api_exception(e, f"fetching P2P USDT buys for {source_name}"):
+            if self._handle_binance_api_exception(
+                e, f"fetching P2P USDT buys for {source_name}"
+            ):
                 # If error is recoverable, try once more
                 try:
                     current_page = 1
@@ -874,7 +907,9 @@ class BinanceFetcher:
             return raw_transactions
         except BinanceAPIException as e:
             # Use our centralized error handling
-            if self._handle_binance_api_exception(e, f"fetching P2P USDT sells for {source_name}"):
+            if self._handle_binance_api_exception(
+                e, f"fetching P2P USDT sells for {source_name}"
+            ):
                 # If error is recoverable, try once more
                 try:
                     current_page = 1
@@ -992,7 +1027,9 @@ class BinanceFetcher:
             return raw_transactions
         except BinanceAPIException as e:
             # Use our centralized error handling
-            if self._handle_binance_api_exception(e, f"fetching spot convert history for {source_name}"):
+            if self._handle_binance_api_exception(
+                e, f"fetching spot convert history for {source_name}"
+            ):
                 # If error is recoverable, try once more
                 try:
                     history = self.binance_client.get_convert_trade_history(
@@ -1090,7 +1127,9 @@ class BinanceFetcher:
                 time.sleep(0.2)
             except BinanceAPIException as e:
                 # Use our centralized error handling
-                if not self._handle_binance_api_exception(e, f"checking Simple Earn for {asset_api_name}"):
+                if not self._handle_binance_api_exception(
+                    e, f"checking Simple Earn for {asset_api_name}"
+                ):
                     # For non-recoverable errors, just log and continue with other assets
                     self.logger.error(
                         f"Non-recoverable API Error checking Simple Earn for {asset_api_name}: {e}"
@@ -1113,11 +1152,11 @@ class BinanceFetcher:
         latest_known_ts: Optional[datetime.datetime] = None,
     ) -> List[Dict[str, Any]]:
         """Fetches raw Simple Earn flexible reward data with robust pagination.
-        
+
         NOTE: Binance has deprecated the Simple Earn rewards endpoint.
         With auto-earn enabled, rewards are typically compounded automatically
         into your balance rather than paid as separate transactions.
-        
+
         If you need reward tracking, check your Simple Earn balance increases
         or export from Binance web interface.
         """
@@ -1193,7 +1232,7 @@ class BinanceFetcher:
         latest_known_ts: Optional[datetime.datetime] = None,
     ) -> List[Dict[str, Any]]:
         """Fetches raw Simple Earn flexible subscription data with robust pagination.
-        
+
         Uses 30-day chunks to avoid Binance API 'Query time range too large' errors.
         """
         time_window = self._get_start_end_timestamps(
@@ -1225,7 +1264,9 @@ class BinanceFetcher:
                         break
 
                     for item in rows:
-                        timestamp = pd.to_datetime(item.get("time"), unit="ms", utc=True)
+                        timestamp = pd.to_datetime(
+                            item.get("time"), unit="ms", utc=True
+                        )
                         if pd.isna(timestamp):
                             continue
                         normalized_symbol = self.symbol_mappings.normalize_symbol(
@@ -1266,7 +1307,7 @@ class BinanceFetcher:
         latest_known_ts: Optional[datetime.datetime] = None,
     ) -> List[Dict[str, Any]]:
         """Fetches raw Simple Earn flexible redemption data with robust pagination.
-        
+
         Uses 30-day chunks to avoid Binance API 'Query time range too large' errors.
         """
         time_window = self._get_start_end_timestamps(
@@ -1298,7 +1339,9 @@ class BinanceFetcher:
                         break
 
                     for item in rows:
-                        timestamp = pd.to_datetime(item.get("time"), unit="ms", utc=True)
+                        timestamp = pd.to_datetime(
+                            item.get("time"), unit="ms", utc=True
+                        )
                         if pd.isna(timestamp):
                             continue
                         normalized_symbol = self.symbol_mappings.normalize_symbol(
@@ -1372,9 +1415,13 @@ class BinanceFetcher:
                 )
         except BinanceAPIException as e:
             # Use our centralized error handling
-            if self._handle_binance_api_exception(e, f"fetching dividend history for {source_name}"):
+            if self._handle_binance_api_exception(
+                e, f"fetching dividend history for {source_name}"
+            ):
                 # Log that we're skipping due to recoverable error and continue
-                self.logger.warning(f"Skipping dividend history for {source_name} due to recoverable API error")
+                self.logger.warning(
+                    f"Skipping dividend history for {source_name} due to recoverable API error"
+                )
             # For both recoverable and non-recoverable errors, return what we have
         except Exception as e:
             self.logger.error(f"Error fetching dividend history: {e}")
@@ -1396,30 +1443,30 @@ class BinanceFetcher:
     ) -> List[Dict[str, Any]]:
         """
         Fetch staking history for subscriptions, redemptions, and interest.
-        
+
         Uses new Binance staking endpoints (2026+):
         - ETH staking: get_staking_history_us(), margin_v1_get_eth_staking_eth_history_*()
         - SOL staking: margin_v1_get_sol_staking_sol_history_*()
-        
+
         Uses 30-day chunks to avoid Binance API 'Query time range too large' errors.
-        
+
         NOTE: Old endpoint /sapi/v1/staking/history is deprecated.
         """
         if latest_known_ts_map is None:
             latest_known_ts_map = {}
-        
+
         # Calculate time window
-        time_window = self._get_start_end_timestamps(
-            "Binance Staking", days_back, None
-        )
+        time_window = self._get_start_end_timestamps("Binance Staking", days_back, None)
         if not time_window:
             return []
         start_ms, end_ms = time_window
 
-        def fetch_all_for_chunk(chunk_start: int, chunk_end: int) -> List[Dict[str, Any]]:
+        def fetch_all_for_chunk(
+            chunk_start: int, chunk_end: int
+        ) -> List[Dict[str, Any]]:
             """Fetch all staking data for a single 30-day chunk."""
             chunk_txs = []
-            
+
             # Fetch ETH staking history
             try:
                 eth_txs = self._fetch_eth_staking_history(chunk_start, chunk_end)
@@ -1430,7 +1477,7 @@ class BinanceFetcher:
                     f"ETH staking history fetch skipped: {e}. "
                     "ETH staking may not be available or enabled."
                 )
-            
+
             # Fetch SOL staking history
             try:
                 sol_txs = self._fetch_sol_staking_history(chunk_start, chunk_end)
@@ -1441,10 +1488,12 @@ class BinanceFetcher:
                     f"SOL staking history fetch skipped: {e}. "
                     "SOL staking may not be available or enabled."
                 )
-            
+
             # Fetch general staking rewards (if any)
             try:
-                rewards_txs = self._fetch_general_staking_rewards(chunk_start, chunk_end)
+                rewards_txs = self._fetch_general_staking_rewards(
+                    chunk_start, chunk_end
+                )
                 chunk_txs.extend(rewards_txs)
             except Exception as e:
                 self._record_sync_fetch_failure()
@@ -1452,22 +1501,23 @@ class BinanceFetcher:
                     f"General staking rewards fetch skipped: {e}. "
                     "This endpoint may be deprecated by Binance."
                 )
-            
+
             return chunk_txs
 
-        return self._fetch_in_30day_chunks(fetch_all_for_chunk, "Binance Staking", start_ms, end_ms)
-    
+        return self._fetch_in_30day_chunks(
+            fetch_all_for_chunk, "Binance Staking", start_ms, end_ms
+        )
+
     def _fetch_eth_staking_history(
         self, start_ms: int, end_ms: int
     ) -> List[Dict[str, Any]]:
         """Fetch ETH staking subscription, redemption, and interest history."""
         txs = []
-        
+
         # ETH staking history (subscriptions)
         try:
             history = self.binance_client.margin_v1_get_eth_staking_eth_history_staking_history(
-                startTime=start_ms,
-                endTime=end_ms
+                startTime=start_ms, endTime=end_ms
             )
             for item in self._response_rows(history):
                 timestamp = pd.to_datetime(item.get("time"), unit="ms", utc=True)
@@ -1475,24 +1525,25 @@ class BinanceFetcher:
                     continue
                 quantity = float(item.get("amount", 0.0))
                 if quantity > 0:
-                    txs.append({
-                        "tx_type": "STAKING_SUBSCRIBE",
-                        "timestamp": timestamp,
-                        "source": "Binance Staking Subscription",
-                        "transaction_hash": str(item.get("txnId", "")),
-                        "raw_data": {
-                            "symbol": "ETH",
-                            "quantity": quantity,
-                        },
-                    })
+                    txs.append(
+                        {
+                            "tx_type": "STAKING_SUBSCRIBE",
+                            "timestamp": timestamp,
+                            "source": "Binance Staking Subscription",
+                            "transaction_hash": str(item.get("txnId", "")),
+                            "raw_data": {
+                                "symbol": "ETH",
+                                "quantity": quantity,
+                            },
+                        }
+                    )
         except Exception:
             self._record_sync_fetch_failure()
-        
+
         # ETH staking redemptions
         try:
             redemptions = self.binance_client.margin_v1_get_eth_staking_eth_history_redemption_history(
-                startTime=start_ms,
-                endTime=end_ms
+                startTime=start_ms, endTime=end_ms
             )
             for item in self._response_rows(redemptions):
                 timestamp = pd.to_datetime(item.get("time"), unit="ms", utc=True)
@@ -1500,24 +1551,25 @@ class BinanceFetcher:
                     continue
                 quantity = float(item.get("amount", 0.0))
                 if quantity > 0:
-                    txs.append({
-                        "tx_type": "STAKING_REDEMPTION",
-                        "timestamp": timestamp,
-                        "source": "Binance Staking Redemption",
-                        "transaction_hash": str(item.get("txnId", "")),
-                        "raw_data": {
-                            "symbol": "ETH",
-                            "quantity": quantity,
-                        },
-                    })
+                    txs.append(
+                        {
+                            "tx_type": "STAKING_REDEMPTION",
+                            "timestamp": timestamp,
+                            "source": "Binance Staking Redemption",
+                            "transaction_hash": str(item.get("txnId", "")),
+                            "raw_data": {
+                                "symbol": "ETH",
+                                "quantity": quantity,
+                            },
+                        }
+                    )
         except Exception:
             self._record_sync_fetch_failure()
-        
+
         # ETH staking rewards (interest)
         try:
             rewards = self.binance_client.margin_v1_get_eth_staking_eth_history_wbeth_rewards_history(
-                startTime=start_ms,
-                endTime=end_ms
+                startTime=start_ms, endTime=end_ms
             )
             for item in self._response_rows(rewards):
                 timestamp = pd.to_datetime(item.get("time"), unit="ms", utc=True)
@@ -1525,32 +1577,33 @@ class BinanceFetcher:
                     continue
                 quantity = float(item.get("amount", 0.0))
                 if quantity > 0:
-                    txs.append({
-                        "tx_type": "STAKING_INTEREST",
-                        "timestamp": timestamp,
-                        "source": "Binance Staking Interest",
-                        "transaction_hash": str(item.get("txnId", "")),
-                        "raw_data": {
-                            "symbol": "ETH",
-                            "quantity": quantity,
-                        },
-                    })
+                    txs.append(
+                        {
+                            "tx_type": "STAKING_INTEREST",
+                            "timestamp": timestamp,
+                            "source": "Binance Staking Interest",
+                            "transaction_hash": str(item.get("txnId", "")),
+                            "raw_data": {
+                                "symbol": "ETH",
+                                "quantity": quantity,
+                            },
+                        }
+                    )
         except Exception:
             self._record_sync_fetch_failure()
-        
+
         return txs
-    
+
     def _fetch_sol_staking_history(
         self, start_ms: int, end_ms: int
     ) -> List[Dict[str, Any]]:
         """Fetch SOL staking subscription, redemption, and interest history."""
         txs = []
-        
+
         # SOL staking history (subscriptions)
         try:
             history = self.binance_client.margin_v1_get_sol_staking_sol_history_staking_history(
-                startTime=start_ms,
-                endTime=end_ms
+                startTime=start_ms, endTime=end_ms
             )
             for item in self._response_rows(history):
                 timestamp = pd.to_datetime(item.get("time"), unit="ms", utc=True)
@@ -1558,24 +1611,25 @@ class BinanceFetcher:
                     continue
                 quantity = float(item.get("amount", 0.0))
                 if quantity > 0:
-                    txs.append({
-                        "tx_type": "STAKING_SUBSCRIBE",
-                        "timestamp": timestamp,
-                        "source": "Binance Staking Subscription",
-                        "transaction_hash": str(item.get("txnId", "")),
-                        "raw_data": {
-                            "symbol": "SOL",
-                            "quantity": quantity,
-                        },
-                    })
+                    txs.append(
+                        {
+                            "tx_type": "STAKING_SUBSCRIBE",
+                            "timestamp": timestamp,
+                            "source": "Binance Staking Subscription",
+                            "transaction_hash": str(item.get("txnId", "")),
+                            "raw_data": {
+                                "symbol": "SOL",
+                                "quantity": quantity,
+                            },
+                        }
+                    )
         except Exception:
             self._record_sync_fetch_failure()
-        
+
         # SOL staking redemptions
         try:
             redemptions = self.binance_client.margin_v1_get_sol_staking_sol_history_redemption_history(
-                startTime=start_ms,
-                endTime=end_ms
+                startTime=start_ms, endTime=end_ms
             )
             for item in self._response_rows(redemptions):
                 timestamp = pd.to_datetime(item.get("time"), unit="ms", utc=True)
@@ -1583,24 +1637,25 @@ class BinanceFetcher:
                     continue
                 quantity = float(item.get("amount", 0.0))
                 if quantity > 0:
-                    txs.append({
-                        "tx_type": "STAKING_REDEMPTION",
-                        "timestamp": timestamp,
-                        "source": "Binance Staking Redemption",
-                        "transaction_hash": str(item.get("txnId", "")),
-                        "raw_data": {
-                            "symbol": "SOL",
-                            "quantity": quantity,
-                        },
-                    })
+                    txs.append(
+                        {
+                            "tx_type": "STAKING_REDEMPTION",
+                            "timestamp": timestamp,
+                            "source": "Binance Staking Redemption",
+                            "transaction_hash": str(item.get("txnId", "")),
+                            "raw_data": {
+                                "symbol": "SOL",
+                                "quantity": quantity,
+                            },
+                        }
+                    )
         except Exception:
             self._record_sync_fetch_failure()
-        
+
         # SOL staking boost rewards (interest)
         try:
             rewards = self.binance_client.margin_v1_get_sol_staking_sol_history_boost_rewards_history(
-                startTime=start_ms,
-                endTime=end_ms
+                startTime=start_ms, endTime=end_ms
             )
             for item in self._response_rows(rewards):
                 timestamp = pd.to_datetime(item.get("time"), unit="ms", utc=True)
@@ -1608,21 +1663,23 @@ class BinanceFetcher:
                     continue
                 quantity = float(item.get("amount", 0.0))
                 if quantity > 0:
-                    txs.append({
-                        "tx_type": "STAKING_INTEREST",
-                        "timestamp": timestamp,
-                        "source": "Binance Staking Interest",
-                        "transaction_hash": str(item.get("txnId", "")),
-                        "raw_data": {
-                            "symbol": "SOL",
-                            "quantity": quantity,
-                        },
-                    })
+                    txs.append(
+                        {
+                            "tx_type": "STAKING_INTEREST",
+                            "timestamp": timestamp,
+                            "source": "Binance Staking Interest",
+                            "transaction_hash": str(item.get("txnId", "")),
+                            "raw_data": {
+                                "symbol": "SOL",
+                                "quantity": quantity,
+                            },
+                        }
+                    )
         except Exception:
             self._record_sync_fetch_failure()
-        
+
         return txs
-    
+
     def _fetch_general_staking_rewards(
         self, start_ms: int, end_ms: int
     ) -> List[Dict[str, Any]]:
@@ -1636,8 +1693,7 @@ class BinanceFetcher:
 
         try:
             rewards = self.binance_client.get_staking_rewards_history_us(
-                startTime=start_ms,
-                endTime=end_ms
+                startTime=start_ms, endTime=end_ms
             )
             for item in self._response_rows(rewards):
                 timestamp = pd.to_datetime(item.get("time"), unit="ms", utc=True)
@@ -1650,49 +1706,65 @@ class BinanceFetcher:
                     continue
                 quantity = float(item.get("amount", 0.0))
                 if quantity > 0:
-                    txs.append({
-                        "tx_type": "STAKING_INTEREST",
-                        "timestamp": timestamp,
-                        "source": "Binance Staking Interest",
-                        "transaction_hash": str(item.get("txnId", "")),
-                        "raw_data": {
-                            "symbol": normalized_symbol,
-                            "quantity": quantity,
-                        },
-                    })
+                    txs.append(
+                        {
+                            "tx_type": "STAKING_INTEREST",
+                            "timestamp": timestamp,
+                            "source": "Binance Staking Interest",
+                            "transaction_hash": str(item.get("txnId", "")),
+                            "raw_data": {
+                                "symbol": normalized_symbol,
+                                "quantity": quantity,
+                            },
+                        }
+                    )
         except Exception:
             self._record_sync_fetch_failure()
-        
+
         return txs
 
     def fetch_futures_balance(self) -> List[Dict[str, Any]]:
         """Fetches futures account balance."""
         self.logger.info("Fetching futures account balances...")
         try:
-            futures_account = self.binance_client.futures_account_balance()
+            futures_account = cast(
+                List[Dict[str, Any]], self.binance_client.futures_account_balance()
+            )
             return futures_account
         except BinanceAPIException as e:
             # Use our centralized error handling
-            if self._handle_binance_api_exception(e, "fetching futures account balance"):
+            if self._handle_binance_api_exception(
+                e, "fetching futures account balance"
+            ):
                 # For recoverable errors, try once more
                 try:
-                    futures_account = self.binance_client.futures_account_balance()
+                    futures_account = cast(
+                        List[Dict[str, Any]],
+                        self.binance_client.futures_account_balance(),
+                    )
                     return futures_account
                 except BinanceAPIException as e2:
-                    self.logger.error(f"Error fetching futures account balance after retry: {e2}")
+                    self.logger.error(
+                        f"Error fetching futures account balance after retry: {e2}"
+                    )
                     return []
             # For non-recoverable errors, return empty list
             return []
         except Exception as e:
-            self.logger.error(f"An unexpected error occurred fetching futures account balance: {e}")
+            self.logger.error(
+                f"An unexpected error occurred fetching futures account balance: {e}"
+            )
             return []
 
     def fetch_funding_balance(self) -> List[Dict[str, Any]]:
         """Fetches funding wallet balance by calling the SAPI endpoint directly."""
         self.logger.info("Fetching funding wallet balances...")
         try:
-            funding_wallet = self.binance_client._request_margin_api(
-                "post", "asset/get-funding-asset", signed=True, data={}
+            funding_wallet = cast(
+                List[Dict[str, Any]],
+                self.binance_client._request_margin_api(
+                    "post", "asset/get-funding-asset", signed=True, data={}
+                ),
             )
             return funding_wallet
         except BinanceAPIException as e:
@@ -1700,12 +1772,17 @@ class BinanceFetcher:
             if self._handle_binance_api_exception(e, "fetching funding wallet"):
                 # For recoverable errors, try once more
                 try:
-                    funding_wallet = self.binance_client._request_margin_api(
-                        "post", "asset/get-funding-asset", signed=True, data={}
+                    funding_wallet = cast(
+                        List[Dict[str, Any]],
+                        self.binance_client._request_margin_api(
+                            "post", "asset/get-funding-asset", signed=True, data={}
+                        ),
                     )
                     return funding_wallet
                 except BinanceAPIException as e2:
-                    self.logger.error(f"Binance API error fetching funding wallet after retry: {e2}")
+                    self.logger.error(
+                        f"Binance API error fetching funding wallet after retry: {e2}"
+                    )
                     return []
             # For non-recoverable errors, return empty list
             return []
@@ -1729,32 +1806,57 @@ class BinanceFetcher:
         start_dt = now_utc - datetime.timedelta(days=days_back)
         if latest_known_ts:
             # If we have a recent timestamp, start fetching from there to be efficient
-            start_dt = max(start_dt, latest_known_ts - datetime.timedelta(minutes=60)) # 1hr buffer
+            start_dt = max(
+                start_dt, latest_known_ts - datetime.timedelta(minutes=60)
+            )  # 1hr buffer
 
         if start_dt >= now_utc:
             self.logger.debug(f"[{source_name}] History is up-to-date. Skipping fetch.")
             return []
 
-        self.logger.info(f"Fetching {source_name} history from {start_dt.strftime('%Y-%m-%d')} to now...")
+        self.logger.info(
+            f"Fetching {source_name} history from {start_dt.strftime('%Y-%m-%d')} to now..."
+        )
 
         all_transfers = []
         processed_tran_ids = set()
 
         # Define transfer types that involve the main Spot wallet (only the valid ones)
-        spot_wallet_transfer_out_types = {"MAIN_UMFUTURE", "MAIN_FUNDING", "MAIN_CMFUTURE", "MAIN_MARGIN"}
-        spot_wallet_transfer_in_types = {"UMFUTURE_MAIN", "FUNDING_MAIN", "CMFUTURE_MAIN", "MARGIN_MAIN"}
+        spot_wallet_transfer_out_types = {
+            "MAIN_UMFUTURE",
+            "MAIN_FUNDING",
+            "MAIN_CMFUTURE",
+            "MAIN_MARGIN",
+        }
+        spot_wallet_transfer_in_types = {
+            "UMFUTURE_MAIN",
+            "FUNDING_MAIN",
+            "CMFUTURE_MAIN",
+            "MARGIN_MAIN",
+        }
 
         # Define transfer types that involve futures and funding wallets
-        futures_funding_transfer_types = {"UMFUTURE_FUNDING", "FUNDING_UMFUTURE", "CMFUTURE_MARGIN", "MARGIN_CMFUTURE"}
+        futures_funding_transfer_types = {
+            "UMFUTURE_FUNDING",
+            "FUNDING_UMFUTURE",
+            "CMFUTURE_MARGIN",
+            "MARGIN_CMFUTURE",
+        }
 
         # Convert start and end times to milliseconds
         start_ms = int(start_dt.timestamp() * 1000)
         end_ms = int(now_utc.timestamp() * 1000)
 
         # Fetch transfers for each type separately using the correct endpoint
-        transfer_types_to_check = list(spot_wallet_transfer_out_types | spot_wallet_transfer_in_types | futures_funding_transfer_types)
+        transfer_types_to_check = list(
+            spot_wallet_transfer_out_types
+            | spot_wallet_transfer_in_types
+            | futures_funding_transfer_types
+        )
 
-        self.logger.debug(f"Checking {len(transfer_types_to_check)} transfer types: {transfer_types_to_check}")
+        self.logger.debug(
+            f"Checking {len(transfer_types_to_check)} transfer types: {transfer_types_to_check}"
+        )
 
         for transfer_type in transfer_types_to_check:
             try:
@@ -1767,24 +1869,28 @@ class BinanceFetcher:
 
                 while True:
                     transfer_history = self.binance_client._request_margin_api(
-                        "get", "asset/transfer", signed=True,
+                        "get",
+                        "asset/transfer",
+                        signed=True,
                         data={
                             "type": transfer_type,
                             "startTime": start_ms,
                             "endTime": end_ms,
                             "current": current_page,
-                            "size": PAGE_SIZE
-                        }
+                            "size": PAGE_SIZE,
+                        },
                     )
 
                     transfers = transfer_history.get("rows", [])
-                    self.logger.debug(f"  -> Page {current_page}: Found {len(transfers)} transfers")
+                    self.logger.debug(
+                        f"  -> Page {current_page}: Found {len(transfers)} transfers"
+                    )
 
                     if not transfers:
                         break
 
                     for transfer in transfers:
-                        tran_id = transfer.get('tranId')
+                        tran_id = transfer.get("tranId")
                         if tran_id in processed_tran_ids:
                             continue
                         processed_tran_ids.add(tran_id)
@@ -1795,7 +1901,9 @@ class BinanceFetcher:
 
                         # Stop if we find a transaction we've already processed
                         if latest_known_ts and timestamp <= latest_known_ts:
-                            self.logger.debug(f"Reached last known transaction timestamp ({latest_known_ts}). Stopping fetch for {transfer_type}.")
+                            self.logger.debug(
+                                f"Reached last known transaction timestamp ({latest_known_ts}). Stopping fetch for {transfer_type}."
+                            )
                             break
 
                         # Skip if timestamp is outside our range
@@ -1808,38 +1916,50 @@ class BinanceFetcher:
 
                         # Skip unconfirmed transfers
                         if status != "CONFIRMED":
-                            self.logger.debug(f"  -> Skipping unconfirmed transfer {tran_id} with status: {status}")
+                            self.logger.debug(
+                                f"  -> Skipping unconfirmed transfer {tran_id} with status: {status}"
+                            )
                             continue
 
                         # Determine transaction type
                         tx_type = None
                         if transfer_type in spot_wallet_transfer_out_types:
                             tx_type = "TRANSFER_OUT"
-                            self.logger.debug(f"  -> Identified as SPOT OUT transfer")
+                            self.logger.debug("  -> Identified as SPOT OUT transfer")
                         elif transfer_type in spot_wallet_transfer_in_types:
                             tx_type = "TRANSFER_IN"
-                            self.logger.debug(f"  -> Identified as SPOT IN transfer")
+                            self.logger.debug("  -> Identified as SPOT IN transfer")
 
-                        normalized_symbol = self.symbol_mappings.normalize_symbol(asset.upper())
-                        self.logger.debug(f"  -> Normalized symbol: {normalized_symbol}")
+                        normalized_symbol = self.symbol_mappings.normalize_symbol(
+                            asset.upper()
+                        )
+                        self.logger.debug(
+                            f"  -> Normalized symbol: {normalized_symbol}"
+                        )
 
                         if normalized_symbol not in self.target_assets_for_sync:
-                            self.logger.debug(f"  -> Skipping transfer of {normalized_symbol} - not in target assets: {self.target_assets_for_sync}")
+                            self.logger.debug(
+                                f"  -> Skipping transfer of {normalized_symbol} - not in target assets: {self.target_assets_for_sync}"
+                            )
                             continue
 
-                        self.logger.debug(f"  -> Adding transfer: {tx_type} {normalized_symbol} {amount}")
+                        self.logger.debug(
+                            f"  -> Adding transfer: {tx_type} {normalized_symbol} {amount}"
+                        )
 
-                        all_transfers.append({
-                            "tx_type": tx_type,
-                            "timestamp": timestamp,
-                            "source": f"Binance Transfer ({transfer_type})",
-                            "transaction_hash": f"transfer_{tran_id}",
-                            "raw_data": {
-                                "symbol": normalized_symbol,
-                                "quantity": float(amount),
-                                "notes": f"Transfer type: {transfer_type}",
-                            },
-                        })
+                        all_transfers.append(
+                            {
+                                "tx_type": tx_type,
+                                "timestamp": timestamp,
+                                "source": f"Binance Transfer ({transfer_type})",
+                                "transaction_hash": f"transfer_{tran_id}",
+                                "raw_data": {
+                                    "symbol": normalized_symbol,
+                                    "quantity": float(amount),
+                                    "notes": f"Transfer type: {transfer_type}",
+                                },
+                            }
+                        )
 
                     # Check if we have more pages
                     if len(transfers) < PAGE_SIZE:
@@ -1850,18 +1970,29 @@ class BinanceFetcher:
 
             except BinanceAPIException as e:
                 self._record_sync_fetch_failure()
-                if self._handle_binance_api_exception(e, f"fetching {transfer_type} transfers"):
-                    self.logger.warning(f"Recoverable error fetching {transfer_type}, continuing with other types.")
+                if self._handle_binance_api_exception(
+                    e, f"fetching {transfer_type} transfers"
+                ):
+                    self.logger.warning(
+                        f"Recoverable error fetching {transfer_type}, continuing with other types."
+                    )
                     continue
                 else:
-                    self.logger.error(f"Non-recoverable error fetching {transfer_type} transfers. Stopping.")
+                    self.logger.error(
+                        f"Non-recoverable error fetching {transfer_type} transfers. Stopping."
+                    )
                     break
             except Exception as e:
                 self._record_sync_fetch_failure()
-                self.logger.error(f"Unexpected error fetching {transfer_type} transfers: {e}", exc_info=True)
+                self.logger.error(
+                    f"Unexpected error fetching {transfer_type} transfers: {e}",
+                    exc_info=True,
+                )
                 continue
 
-        self.logger.info(f"Transfer history fetch complete. Found {len(all_transfers)} relevant transfer transactions.")
+        self.logger.info(
+            f"Transfer history fetch complete. Found {len(all_transfers)} relevant transfer transactions."
+        )
         return all_transfers
 
     def _resync_time(self):
@@ -1873,7 +2004,7 @@ class BinanceFetcher:
             server_time = self.binance_client.get_server_time()["serverTime"]
             local_time = int(time.time() * 1000)
             time_offset = server_time - local_time
-            self.binance_client._server_time_offset = time_offset
+            self.binance_client.timestamp_offset = time_offset
             self.logger.info(
                 f"Time re-synchronized for balance fetch. Offset: {time_offset}ms."
             )
