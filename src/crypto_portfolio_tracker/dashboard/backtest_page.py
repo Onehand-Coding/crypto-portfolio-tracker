@@ -1,11 +1,7 @@
-import asyncio
-import inspect
-
 import pandas as pd
 import streamlit as st
 
 from crypto_portfolio_tracker.dashboard import utils as ui_utils
-from crypto_portfolio_tracker.crypto_trend_analyzer import CryptoTrendAnalyzer
 from crypto_portfolio_tracker.rebalancing_backtester import RebalancingBacktester
 
 
@@ -279,7 +275,7 @@ def render_backtest_page(dashboard):
                             return callback
 
                         new_alloc = st.number_input(
-                            f"Allocation",
+                            "Allocation",
                             min_value=0.0,
                             max_value=100.0,
                             value=alloc * 100,

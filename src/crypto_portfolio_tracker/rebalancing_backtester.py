@@ -1,15 +1,15 @@
 import hashlib
 import logging
 from pathlib import Path
-from typing import Dict, Any, List, cast
+from typing import Any, Dict, List, cast
 
 import numpy as np
 import pandas as pd
-import yfinance as yf
 import pandas_ta as ta
+import yfinance as yf
 
+from .crypto_trend_analyzer import CryptoTrendAnalyzer
 from .rebalancing_logic import get_backtest_rebalance_suggestions
-from .crypto_trend_analyzer import CryptoTrendAnalyzer, TrendCondition
 
 
 class RebalancingBacktester:

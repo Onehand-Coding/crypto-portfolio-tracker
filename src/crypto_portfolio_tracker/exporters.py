@@ -3,11 +3,11 @@ Exporters Module
 Handles exporting portfolio data to various formats like Excel, HTML, and CSV.
 """
 
-import shutil
-import logging
 import datetime
+import logging
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Any, Dict, Optional
+
 import pandas as pd
 from jinja2 import Environment, FileSystemLoader
 

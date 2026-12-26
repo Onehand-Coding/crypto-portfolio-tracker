@@ -1,12 +1,12 @@
-import re
-import os
-import json
-import psutil
 import getpass
+import json
+import os
 import platform
-from pathlib import Path
+import re
 from datetime import datetime
+from pathlib import Path
 
+import psutil
 import streamlit as st
 
 
@@ -22,7 +22,7 @@ def render_settings_page(dashboard):
 
         # Configuration file locations
         st.markdown("---")
-        st.subheader(f" 🗂️ Configuration locations")
+        st.subheader(" 🗂️ Configuration locations")
         st.success(f"📁 Config file: `{dashboard.config_manager.config_file_path}`\n\n")
         st.success(f"📁 Environment file: `{dashboard.config_manager.env_path}`")
         st.markdown("---")
@@ -587,7 +587,7 @@ def render_settings_page(dashboard):
                             expanded=False,
                         ):
                             new_period = st.text_input(
-                                f"⏰ Period",
+                                "⏰ Period",
                                 value=current_period,
                                 key=f"timeframe_{timeframe}_period",
                                 help="⏰ Period for analysis (e.g., 4y for years, 60d for days, 3mo for months).",
@@ -596,7 +596,7 @@ def render_settings_page(dashboard):
                             col_sma1, col_sma2 = st.columns(2)
                             with col_sma1:
                                 new_sma_short = st.number_input(
-                                    f"📊 SMA Short",
+                                    "📊 SMA Short",
                                     min_value=1,
                                     max_value=200,
                                     value=settings.get("sma_short_window", 10),
@@ -605,7 +605,7 @@ def render_settings_page(dashboard):
                                 )
                             with col_sma2:
                                 new_sma_long = st.number_input(
-                                    f"📈 SMA Long",
+                                    "📈 SMA Long",
                                     min_value=1,
                                     max_value=200,
                                     value=settings.get("sma_long_window", 30),
@@ -856,8 +856,8 @@ def render_settings_page(dashboard):
                         try:
                             tracker.binance_client.ping()
                             st.success("🔶 Binance API: Connected")
-                        except Exception as e:
-                            st.error(f"❌ Binance API: Connection failed")
+                        except Exception:
+                            st.error("❌ Binance API: Connection failed")
                     else:
                         st.warning("⚠️ Binance API: Not connected")
 
@@ -866,9 +866,9 @@ def render_settings_page(dashboard):
                     prices = tracker._get_current_prices([test_id])
                     price = prices.get(test_id)
                     if price:
-                        st.success(f"🦎 CoinGecko: Available")
+                        st.success("🦎 CoinGecko: Available")
                     else:
-                        st.warning(f"❌ CoinGecko: Not Available")
+                        st.warning("❌ CoinGecko: Not Available")
                     st.info("🌍 YFinance: API available")
 
                 # Database & Storage Expander

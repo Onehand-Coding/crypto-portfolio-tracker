@@ -8,11 +8,12 @@ This module implements a professional-grade profit-taking strategy that:
 4. Maintains portfolio balance after profit-taking
 """
 
-import asyncio
-from typing import Dict, List, Any, Optional, Tuple
-import pandas as pd
 import logging
 from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Tuple
+
+import pandas as pd
+
 from .crypto_trend_analyzer import CryptoTrendAnalyzer
 
 logger = logging.getLogger(__name__)

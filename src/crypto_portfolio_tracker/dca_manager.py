@@ -3,9 +3,9 @@ DCA Manager - Handles all Dollar Cost Averaging operations
 Moved from CryptoPortfolioTracker to separate concerns.
 """
 
-import uuid
 import logging
-from typing import Dict, Any, List, Tuple, cast
+import uuid
+from typing import Any, Dict, List, Tuple, cast
 
 import pandas as pd
 

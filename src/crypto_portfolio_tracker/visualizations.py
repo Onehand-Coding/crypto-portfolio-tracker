@@ -6,16 +6,15 @@ Handles creating charts and graphs for portfolio analysis.
 
 import io
 import logging
-from pathlib import Path
-from typing import Dict, Any, Optional, cast
 from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, Optional, cast
 
-import pandas as pd
-import seaborn as sns
-import plotly.express as px
-import matplotlib.pyplot as plt
-import plotly.graph_objects as go
 import matplotlib.patheffects as path_effects
+import matplotlib.pyplot as plt
+import pandas as pd
+import plotly.graph_objects as go
+import seaborn as sns
 
 
 class Visualizer:

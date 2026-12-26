@@ -1,6 +1,6 @@
 import asyncio
-import logging
 import datetime
+import logging
 from typing import Any, Dict, List, Optional, Set, Tuple, cast
 
 import httpx
@@ -9,14 +9,14 @@ import yfinance as yf
 from diskcache import Cache
 from tenacity import (
     retry,
+    retry_if_exception_type,
     stop_after_attempt,
     wait_exponential,
-    retry_if_exception_type,
     wait_random,
 )
 
-from .symbol_mapper import SymbolMapper
 from .exceptions import NetworkOperationError
+from .symbol_mapper import SymbolMapper
 
 
 class PriceEnricher:

@@ -1,19 +1,20 @@
 # src/symbol_mapper.py
 
 import json
-import time
 import logging
+import time
 from pathlib import Path
-from typing import Dict, Any, FrozenSet, Optional, List
+from typing import Any, Dict, FrozenSet, List, Optional
 
 import requests
 from requests.exceptions import HTTPError
 from tenacity import (
     retry,
+    retry_if_exception_type,
     stop_after_attempt,
     wait_exponential,
-    retry_if_exception_type,
 )
+
 from .exceptions import NetworkOperationError
 
 
@@ -176,7 +177,7 @@ class SymbolMapper:
             # Specifically check for 429 and log it before tenacity handles the retry
             if response.status_code == 429:
                 self.logger.warning(
-                    f"Rate limited (429) fetching market data. Tenacity will retry..."
+                    "Rate limited (429) fetching market data. Tenacity will retry..."
                 )
 
             # This will raise an HTTPError for any 4xx or 5xx status code,

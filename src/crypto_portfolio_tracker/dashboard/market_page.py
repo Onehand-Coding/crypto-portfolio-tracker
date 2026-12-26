@@ -1,18 +1,16 @@
-import json
 import asyncio
-
-from pathlib import Path
+import json
 from datetime import datetime
+from pathlib import Path
 from typing import cast
 
-import numpy as np
+import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
-import matplotlib.pyplot as plt
 
-from crypto_portfolio_tracker.dashboard import utils as ui_utils
 from crypto_portfolio_tracker.crypto_trend_analyzer import CryptoTrendAnalyzer
+from crypto_portfolio_tracker.dashboard import utils as ui_utils
 
 
 def render_market_page(dashboard):

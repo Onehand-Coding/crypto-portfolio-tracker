@@ -4,15 +4,15 @@ Moved from CryptoPortfolioTracker to separate concerns.
 """
 
 import asyncio
-import logging
 import datetime
-from typing import Dict, Any, Optional, List, cast
+import logging
+from typing import Any, Dict, List, Optional, cast
 
 import pandas as pd
 
 from .crypto_trend_analyzer import CryptoTrendAnalyzer
+from .profit_taking_logic import ProfitOpportunity, ProfitTakingAnalyzer
 from .rebalancing_logic import get_live_rebalance_suggestions
-from .profit_taking_logic import ProfitTakingAnalyzer, ProfitOpportunity
 
 
 class PortfolioAnalyzer:

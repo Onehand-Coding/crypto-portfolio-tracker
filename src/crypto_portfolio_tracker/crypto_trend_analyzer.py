@@ -1,21 +1,16 @@
-import logging
 import asyncio
-import functools
+import logging
 import math
 import threading
-from enum import Enum
-from pathlib import Path
-from datetime import datetime
 from dataclasses import asdict, dataclass
-from typing import Dict, List, Tuple, Optional, Any, cast
+from datetime import datetime
+from enum import Enum
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 import pandas as pd
-import yfinance as yf
 import pandas_ta as ta
+import yfinance as yf
 from binance.client import Client
-
-from .config import ConfigManager
-
 
 _YFINANCE_DOWNLOAD_LOCK = threading.Lock()
 
@@ -637,7 +632,7 @@ if __name__ == "__main__":
                 print("\n✅ Successfully generated report for 'swing' timeframe.")
                 print(json.dumps(swing_report, indent=4))
             else:
-                print(f"\n❌ Failed to generate report for 'swing'.")
+                print("\n❌ Failed to generate report for 'swing'.")
         except ImportError:
             print(
                 "Could not import ConfigManager. Make sure this script is run from the 'src' directory."

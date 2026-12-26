@@ -285,7 +285,7 @@ def calculate_fifo_cost_basis(transactions_df: pd.DataFrame):
         transactions_df.dropna(subset=["timestamp"], inplace=True)
         if transactions_df.empty:
             logger.warning(
-                f"All transactions dropped for symbol due to NaT timestamps. Returning 0, 0."
+                "All transactions dropped for symbol due to NaT timestamps. Returning 0, 0."
             )
             return 0.0, 0.0
 

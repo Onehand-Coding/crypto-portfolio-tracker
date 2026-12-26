@@ -1,23 +1,21 @@
 import json
-from pathlib import Path
 from datetime import datetime
+from pathlib import Path
 from typing import cast
 
 import pandas as pd
 import streamlit as st
 import streamlit.components.v1 as components
 
-from crypto_portfolio_tracker.visualizations import Visualizer
 from crypto_portfolio_tracker.dashboard import utils as ui_utils
 from crypto_portfolio_tracker.utils import (
-    format_percent,
-    format_usd,
     build_holdings_table,
     calculate_fifo_realized_gains,
+    format_percent,
+    format_usd,
     parse_df_string,
-    clean_futures_balances,
-    clean_funding_balances,
 )
+from crypto_portfolio_tracker.visualizations import Visualizer
 
 
 def _display_metrics(metrics):
