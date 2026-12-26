@@ -17,14 +17,13 @@ import copy
 import json
 import logging
 import re
+import signal
 import warnings
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import colorlog
 import pandas as pd
-
-warnings.filterwarnings("ignore", category=UserWarning, module="pandas_ta")
 
 # from . import trading_strategies
 from . import __version__
@@ -36,7 +35,21 @@ from .exceptions import NetworkOperationError, NetworkUnavailableError
 from .portfolio_tracker import CryptoPortfolioTracker, ExecutionMode
 from .rebalancing_backtester import RebalancingBacktester
 
+warnings.filterwarnings("ignore", category=UserWarning, module="pandas_ta")
+
 logger = logging.getLogger(__name__)
+
+
+def _raise_keyboard_interrupt(signum, frame):
+    """Turn SIGINT into KeyboardInterrupt without asyncio swallowing the first one."""
+    raise KeyboardInterrupt
+
+
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
 
 
 def setup_logging(level_override: Optional[str] = None):
@@ -145,7 +158,7 @@ def _print_wallet_summary(
     non_zero_balances = []
     if balances:  # Ensure balances is not None
         for item in balances:
-            balance = float(item.get(balance_key, 0.0))
+            balance = _safe_float(item.get(balance_key, 0.0))
             if balance > 1e-8:
                 non_zero_balances.append(item)
 
@@ -160,7 +173,7 @@ def _print_wallet_summary(
     print("-" * len(header))
 
     for item in non_zero_balances:
-        balance = float(item.get(balance_key, 0.0))
+        balance = _safe_float(item.get(balance_key, 0.0))
         asset = item.get(asset_key, "N/A")
         print(f"{asset:<15} {balance:<20,.8g}")
 
@@ -485,7 +498,6 @@ async def view_trends(tracker: CryptoPortfolioTracker):
     """
     Provides an interactive menu to view cryptocurrency trend analysis reports.
     """
-    loop = asyncio.get_event_loop()
     try:
         analyzer = CryptoTrendAnalyzer(
             config=tracker.config, binance_client=tracker.binance_client
@@ -508,9 +520,7 @@ async def view_trends(tracker: CryptoPortfolioTracker):
         print("3. Day (1 Month)")
 
         try:
-            choice_str = await loop.run_in_executor(
-                None, input, "Select option (1-3) or Enter to return: "
-            )
+            choice_str = input("Select option (1-3) or Enter to return: ")
             if not choice_str:
                 return
             if not choice_str.isdigit() or int(choice_str) not in range(1, 4):
@@ -574,18 +584,15 @@ async def run_rebalancing_backtest(tracker: CryptoPortfolioTracker):
     print("\n--- ⚖️ Rebalancing Strategy Backtesting Mode ---")
     try:
         backtester = RebalancingBacktester(config=tracker.config)
-        loop = asyncio.get_event_loop()
 
-        initial_capital_str = await loop.run_in_executor(
-            None, input, "Enter initial capital for simulation (default: 10000): "
+        initial_capital_str = input(
+            "Enter initial capital for simulation (default: 10000): "
         )
         initial_capital = float(initial_capital_str) if initial_capital_str else 10000.0
 
         # Add frequency selection
-        frequency = await loop.run_in_executor(
-            None,
-            input,
-            "Enter rebalancing frequency (weekly/monthly/quarterly - default: monthly): ",
+        frequency = input(
+            "Enter rebalancing frequency (weekly/monthly/quarterly - default: monthly): "
         )
         frequency = frequency.strip().lower() if frequency.strip() else "monthly"
 
@@ -595,8 +602,8 @@ async def run_rebalancing_backtest(tracker: CryptoPortfolioTracker):
 
         period = ""
         while True:
-            period_str = await loop.run_in_executor(
-                None, input, "Enter backtest period (e.g., 2y, 3y, 5y - default: 3y): "
+            period_str = input(
+                "Enter backtest period (e.g., 2y, 3y, 5y - default: 3y): "
             )
             period_str = period_str.strip().lower()
             if not period_str:
@@ -665,13 +672,10 @@ async def run_rebalancing_backtest(tracker: CryptoPortfolioTracker):
 async def run_manual_trade_session(tracker: CryptoPortfolioTracker):
     """Runs an interactive session for placing a manual trade."""
     print("\n--- TRADE Manual Trading ---\n")
-    loop = asyncio.get_event_loop()
     try:
         # 1. Get Trade Type
         while True:
-            trade_type = await loop.run_in_executor(
-                None, input, "Choose action [BUY / SELL]: "
-            )
+            trade_type = input("Choose action [BUY / SELL]: ")
             trade_type = trade_type.upper().strip()
             if not trade_type:
                 print("Returning to main menu...")
@@ -682,9 +686,7 @@ async def run_manual_trade_session(tracker: CryptoPortfolioTracker):
 
         # 2. Get Asset
         while True:
-            symbol = await loop.run_in_executor(
-                None, input, "Enter asset symbol (e.g., BTC): "
-            )
+            symbol = input("Enter asset symbol (e.g., BTC): ")
             symbol = symbol.upper().strip()
             if not symbol:
                 print("Returning to main menu...")
@@ -697,8 +699,8 @@ async def run_manual_trade_session(tracker: CryptoPortfolioTracker):
 
         # 3. Get Amount
         while True:
-            amount_str_input = await loop.run_in_executor(
-                None, input, f"Enter amount to {trade_type} (e.g., '0.1 {symbol}'): "
+            amount_str_input = input(
+                f"Enter amount to {trade_type} (e.g., '0.1 {symbol}'): "
             )
             amount_str_input = amount_str_input.upper().strip()
             if not amount_str_input:
@@ -731,7 +733,7 @@ async def run_manual_trade_session(tracker: CryptoPortfolioTracker):
             print(f"   Amount: {amount:,.8g} {symbol}")
         print("=" * 50)
 
-        confirm = await loop.run_in_executor(None, input, "Type 'EXECUTE' to confirm: ")
+        confirm = input("Type 'EXECUTE' to confirm: ")
         confirm = confirm.strip()
 
         is_live = tracker.config_manager.is_live
@@ -787,8 +789,6 @@ async def run_rebalancing_menu(tracker: CryptoPortfolioTracker):
 
     print()  # Add spacing
 
-    loop = asyncio.get_event_loop()
-
     # 1. Get Suggestions
     print("🔄 Generating rebalancing suggestions...")
     suggestions_df = await tracker.get_core_portfolio_rebalance_suggestions_technical()
@@ -836,10 +836,8 @@ async def run_rebalancing_menu(tracker: CryptoPortfolioTracker):
         profit_enabled = profit_config.get("enabled", False)
 
         if profit_enabled:
-            check_profit = await loop.run_in_executor(
-                None,
-                input,
-                "\n💡 Since your portfolio is balanced, Check for profit-taking opportunities? (y/n): ",
+            check_profit = input(
+                "\n💡 Since your portfolio is balanced, Check for profit-taking opportunities? (y/n): "
             )
             check_profit = check_profit.strip().lower()
 
@@ -879,9 +877,7 @@ async def run_rebalancing_menu(tracker: CryptoPortfolioTracker):
     # 5. Add interactive execution choice
     try:
         while True:
-            action = await loop.run_in_executor(
-                None, input, "Type EXECUTE ALL or EXECUTE for one-by-one confirmation: "
-            )
+            action = input("Type EXECUTE ALL or EXECUTE for one-by-one confirmation: ")
             action = action.upper().strip()
 
             if not action:
@@ -896,7 +892,6 @@ async def run_rebalancing_menu(tracker: CryptoPortfolioTracker):
                     tracker._sync_binance_client_time(
                         tracker.binance_client, context="rebalancing"
                     )
-                    interactive_mode = action == "EXECUTE"
                     earn_balances = {}
                     if not tracker.config_manager.is_testnet_mode:
                         print("Verifying balances in Spot and Earn wallets...")
@@ -960,7 +955,6 @@ async def run_rebalancing_menu(tracker: CryptoPortfolioTracker):
 async def run_chart_selection_menu(tracker: CryptoPortfolioTracker):
     """Runs the chart selection menu."""
     print("📊 --- Generate Portfolio Charts ---")
-    loop = asyncio.get_event_loop()
     try:
         # Get portfolio metrics first
         print("🔄 Loading portfolio data...")
@@ -985,9 +979,7 @@ async def run_chart_selection_menu(tracker: CryptoPortfolioTracker):
             print(f"  {key}. {description}")
 
         while True:
-            choice = await loop.run_in_executor(
-                None, input, "Select chart to generate (1-5): "
-            )
+            choice = input("Select chart to generate (1-5): ")
             choice = choice.strip()
 
             if not choice:
@@ -1015,9 +1007,7 @@ async def run_chart_selection_menu(tracker: CryptoPortfolioTracker):
                     )
 
             while True:
-                continue_choice = await loop.run_in_executor(
-                    None, input, "Generate another chart? (y/n): "
-                )
+                continue_choice = input("Generate another chart? (y/n): ")
                 continue_choice = continue_choice.strip().lower()
                 if continue_choice in ["y", "yes"]:
                     break
@@ -1037,7 +1027,6 @@ async def run_chart_selection_menu(tracker: CryptoPortfolioTracker):
 async def export_reports_menu(tracker: CryptoPortfolioTracker):
     """Handles the export reports menu with clear categorization."""
     print("\n📋 --- Export Reports ---\n")
-    loop = asyncio.get_event_loop()
     try:
         while True:
             print("📊 PORTFOLIO SUMMARY EXPORTS")
@@ -1052,9 +1041,7 @@ async def export_reports_menu(tracker: CryptoPortfolioTracker):
             print("  7. Export Holdings Backup (Excel)")
             print("  8. Export All Data Backups (CSV, Excel)")
 
-            choice = await loop.run_in_executor(
-                None, input, "Select option (1-8) or Enter to return: "
-            )
+            choice = input("Select option (1-8) or Enter to return: ")
             choice = choice.strip()
 
             if not choice:
@@ -1130,13 +1117,10 @@ async def _restore_database_interactive(tracker: CryptoPortfolioTracker):
             relative_path = backup_file  # Fallback
         print(f"  {i + 1}. {relative_path}")
 
-    loop = asyncio.get_event_loop()
     try:
         while True:
-            selection_str = await loop.run_in_executor(
-                None,
-                input,
-                "\nEnter the number of the backup to restore (or press Enter to cancel): ",
+            selection_str = input(
+                "\nEnter the number of the backup to restore (or press Enter to cancel): "
             )
             selection_str = selection_str.strip()
             if not selection_str:
@@ -1158,9 +1142,7 @@ async def _restore_database_interactive(tracker: CryptoPortfolioTracker):
             print(f"You are about to restore from:\n  -> {selected_backup.name}")
             print("=" * 50)
 
-            confirm = await loop.run_in_executor(
-                None, input, "Type 'RESTORE' to proceed: "
-            )
+            confirm = input("Type 'RESTORE' to proceed: ")
             if confirm.strip() == "RESTORE":
                 print("Restoring database...")
                 if tracker.db_manager.restore_from_backup(selected_backup):
@@ -1182,7 +1164,6 @@ async def _restore_database_interactive(tracker: CryptoPortfolioTracker):
 
 async def run_data_cleanup_menu(tracker: CryptoPortfolioTracker):
     """Runs the data cleanup menu."""
-    loop = asyncio.get_event_loop()
     try:
         while True:
             print("\n🧹 --- Data Cleanup ---\n")
@@ -1235,9 +1216,7 @@ async def run_data_cleanup_menu(tracker: CryptoPortfolioTracker):
                 )
 
                 print("\n🔐 Confirmation Required")
-                confirm = await loop.run_in_executor(
-                    None, input, "Type 'DELETE' to confirm, or press Enter to cancel: "
-                )
+                confirm = input("Type 'DELETE' to confirm, or press Enter to cancel: ")
                 confirm = confirm.strip().lower()
 
                 if not confirm:
@@ -1272,7 +1251,6 @@ async def run_data_cleanup_menu(tracker: CryptoPortfolioTracker):
 
 async def run_backtesting_menu(tracker: CryptoPortfolioTracker):
     """Runs the backtesting menu."""
-    loop = asyncio.get_event_loop()
     try:
         await run_rebalancing_backtest(tracker)
     except (KeyboardInterrupt, EOFError):
@@ -1285,7 +1263,6 @@ async def run_backtesting_menu(tracker: CryptoPortfolioTracker):
 
 async def run_backup_and_restore_menu(tracker: CryptoPortfolioTracker):
     """Orchestrates creating a backup or restoring from one."""
-    loop = asyncio.get_event_loop()
     try:
         print("\n--- 🗄️ Database Backup & Restore ---\n")
         while True:
@@ -1293,9 +1270,7 @@ async def run_backup_and_restore_menu(tracker: CryptoPortfolioTracker):
             print("1. Create a new database backup")
             print("2. Restore from an existing backup")
 
-            choice = await loop.run_in_executor(
-                None, input, "Select an option (1-2) or Enter to return: "
-            )
+            choice = input("Select an option (1-2) or Enter to return: ")
             choice = choice.strip()
 
             if not choice:
@@ -1348,7 +1323,6 @@ async def test_connections(tracker: CryptoPortfolioTracker):
 
 async def run_trading_menu(tracker: CryptoPortfolioTracker):
     """Runs the trading menu."""
-    loop = asyncio.get_event_loop()
 
     # Check trading status
     is_live = tracker.config_manager.is_live
@@ -1380,7 +1354,6 @@ async def _run_integrated_profit_taking(
     """
     Helper function to run profit-taking when called from rebalancing workflow.
     """
-    loop = asyncio.get_event_loop()
     LINE_WIDTH = 80
 
     try:
@@ -1443,9 +1416,7 @@ async def _run_integrated_profit_taking(
         print(f"💰 Total Profit Value Available: ${total_profit_value:,.2f}")
 
         # Ask if user wants to execute profit-taking
-        confirmation = await loop.run_in_executor(
-            None, input, "\nExecute ALL profit-taking trades? (y/n): "
-        )
+        confirmation = input("\nExecute ALL profit-taking trades? (y/n): ")
         confirmation = confirmation.strip().lower()
 
         if confirmation in ["y", "yes"]:
@@ -1511,13 +1482,13 @@ async def run_completion_plan(tracker: CryptoPortfolioTracker):
             unknown.append(asset)
             values[asset] = 0.0
         else:
-            values[asset] = float(raw)
+            values[asset] = _safe_float(raw)
 
-    anchors = {
-        s: values[s] / float(w)
-        for s, w in target.items()
-        if s not in unknown and values[s] > 0 and float(w) > 0
-    }
+    anchors = {}
+    for symbol, raw_weight in target.items():
+        weight = _safe_float(raw_weight)
+        if symbol not in unknown and values[symbol] > 0 and weight > 0:
+            anchors[symbol] = values[symbol] / weight
     if not anchors:
         print("No holdings to anchor from yet - nothing held, nothing to finish.")
         return
@@ -1527,13 +1498,14 @@ async def run_completion_plan(tracker: CryptoPortfolioTracker):
     print(f"   Implied finished size: ${total:,.2f} (anchored by {winner})")
 
     total_need = 0.0
-    for asset, weight in target.items():
-        goal = total * float(weight)
+    for asset, raw_weight in target.items():
+        weight = _safe_float(raw_weight)
+        goal = total * weight
         need = max(0.0, goal - values[asset])
         total_need += need
         current_txt = "unknown" if asset in unknown else f"${values[asset]:,.2f}"
         print(
-            f"   {asset}: target {float(weight) * 100:.1f}% = ${goal:,.2f} "
+            f"   {asset}: target {weight * 100:.1f}% = ${goal:,.2f} "
             f"(have {current_txt}) → buy ${need:,.2f}"
         )
     print(f"\n   Additional cash needed: ${total_need:,.2f}")
@@ -1559,16 +1531,12 @@ async def run_dca_menu(tracker: CryptoPortfolioTracker):
     else:
         print("🌐 MAINNET MODE: Using mainnet for all operations.")
 
-    loop = asyncio.get_event_loop()
-
     try:
         # 0. Completion plan vs DCA with new funds. The plan needs no USDT, so
         # it is offered before the balance gate below (a zero balance returns).
-        plan_choice = await loop.run_in_executor(
-            None,
-            input,
+        plan_choice = input(
             "\n1. 📐 Completion plan (finish targets, no sells)\n"
-            "2. 💸 DCA with new funds\nSelect (1-2, Enter to return): ",
+            "2. 💸 DCA with new funds\nSelect (1-2, Enter to return): "
         )
         plan_choice = (plan_choice or "").strip()
         if not plan_choice:
@@ -1594,10 +1562,8 @@ async def run_dca_menu(tracker: CryptoPortfolioTracker):
 
         # 2. Get DCA amount
         while True:
-            amount_str = await loop.run_in_executor(
-                None,
-                input,
-                f"\nEnter DCA amount (USDT) [max: ${usdt_balances['total']:,.2f}]: ",
+            amount_str = input(
+                f"\nEnter DCA amount (USDT) [max: ${usdt_balances['total']:,.2f}]: "
             )
             amount_str = amount_str.strip()
             if not amount_str:
@@ -1628,9 +1594,7 @@ async def run_dca_menu(tracker: CryptoPortfolioTracker):
         print("2. Target-Weight - Distribute funds to reach your target allocation")
 
         while True:
-            method_choice = await loop.run_in_executor(
-                None, input, "Select method (1-2): "
-            )
+            method_choice = input("Select method (1-2): ")
             method_choice = method_choice.strip()
             if not method_choice:
                 print("Returning to main menu...")
@@ -1714,9 +1678,7 @@ async def run_dca_menu(tracker: CryptoPortfolioTracker):
         print(f"   Live Mode:  {'YES' if is_live else 'NO'}")
         print("=" * 60)
 
-        confirm = await loop.run_in_executor(
-            None, input, "Type 'EXECUTE' to confirm DCA: "
-        )
+        confirm = input("Type 'EXECUTE' to confirm DCA: ")
         confirm = confirm.strip()
 
         if confirm == "EXECUTE":
@@ -1780,8 +1742,6 @@ async def run_transfer_menu(tracker: CryptoPortfolioTracker):
     else:
         print("🌐 MAINNET MODE: Using mainnet for all operations.")
 
-    loop = asyncio.get_event_loop()
-
     try:
         # 1. Display comprehensive balance information
         print("\n💰 Wallet Balance Overview:")
@@ -1829,10 +1789,8 @@ async def run_transfer_menu(tracker: CryptoPortfolioTracker):
 
         # 2. Get transfer amount
         while True:
-            amount_str = await loop.run_in_executor(
-                None,
-                input,
-                f"\nEnter amount to transfer (USDT) [max: ${usdt_balances['funding']:,.2f}]: ",
+            amount_str = input(
+                f"\nEnter amount to transfer (USDT) [max: ${usdt_balances['funding']:,.2f}]: "
             )
             amount_str = amount_str.strip()
             if not amount_str:
@@ -1876,9 +1834,7 @@ async def run_transfer_menu(tracker: CryptoPortfolioTracker):
         print(f"   Live Mode:   {'YES' if is_live else 'NO'}")
         print("=" * 60)
 
-        confirm = await loop.run_in_executor(
-            None, input, "Type 'TRANSFER' to confirm: "
-        )
+        confirm = input("Type 'TRANSFER' to confirm: ")
         confirm = confirm.strip()
 
         if confirm == "TRANSFER":
@@ -1923,8 +1879,7 @@ async def full_sync_menu(tracker: CryptoPortfolioTracker):
     metrics = await tracker.run_full_sync()
     print_portfolio_summary(tracker, metrics)
 
-    loop = asyncio.get_event_loop()
-    save_snapshot = await loop.run_in_executor(None, input, "📸 Save snapshot? (y/n): ")
+    save_snapshot = input("📸 Save snapshot? (y/n): ")
     if save_snapshot in ["y", "yes"]:
         tracker.save_snapshot(metrics)
         print("✅ Snapshot saved successfully!")
@@ -1932,7 +1887,6 @@ async def full_sync_menu(tracker: CryptoPortfolioTracker):
 
 async def run_main_menu(tracker: CryptoPortfolioTracker):
     """Runs the main interactive menu loop."""
-    loop = asyncio.get_event_loop()
     offline_mode = getattr(tracker, "offline_mode", False)
     unavailable_offline = {
         1,
@@ -1950,11 +1904,7 @@ async def run_main_menu(tracker: CryptoPortfolioTracker):
         while True:
             print_main_menu(offline_mode)
             try:
-                choice_str = await loop.run_in_executor(
-                    None,
-                    input,
-                    "Select option (1-15): ",
-                )
+                choice_str = input("Select option (1-15): ")
                 choice = int(choice_str) if choice_str.isdigit() else -1
 
                 if offline_mode and choice in unavailable_offline:
@@ -2002,7 +1952,7 @@ async def run_main_menu(tracker: CryptoPortfolioTracker):
                 logger.error(f"Error in interactive mode: {e}", exc_info=True)
                 print(f"\n❌ An unexpected error occurred: {e}")
 
-            await loop.run_in_executor(None, input, "\n✅ Press Enter to continue...")
+            input("\n✅ Press Enter to continue...")
     except (KeyboardInterrupt, EOFError):
         print("\n👋 Exiting due to user interruption.")
         return
@@ -2048,16 +1998,11 @@ async def amain():
     config_manager = ConfigManager()
 
     tracker = None
-    loop = asyncio.get_event_loop()
     try:
         try:
             tracker = CryptoPortfolioTracker(config_manager)
         except (NetworkOperationError, NetworkUnavailableError):
-            resp = await loop.run_in_executor(
-                None,
-                input,
-                "⚠️  Network appears unavailable. Enter offline mode? [Y/n]: ",
-            )
+            resp = input("⚠️  Network appears unavailable. Enter offline mode? [Y/n]: ")
             resp = resp.strip().lower()
             if resp not in ("", "y", "yes"):
                 print("Exiting. Please check your network and try again.")
@@ -2088,6 +2033,7 @@ def main():
     providing user-friendly error messages and clean exit behavior.
     """
     try:
+        signal.signal(signal.SIGINT, _raise_keyboard_interrupt)
         asyncio.run(amain())
     except KeyboardInterrupt:
         print("\n👋 Exiting due to user interruption.")
