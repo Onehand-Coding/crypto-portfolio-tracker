@@ -10,9 +10,12 @@ def _client():
     return TestClient(app)
 
 
-def test_cockpit_returns_empty_state_when_never_synced(mock_read_context, tmp_path, monkeypatch):
-    monkeypatch.setattr("api.routes.portfolio.cache_path_for",
-                        lambda cm: tmp_path / "metrics.json")
+def test_cockpit_returns_empty_state_when_never_synced(
+    mock_read_context, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(
+        "api.routes.portfolio.cache_path_for", lambda cm: tmp_path / "metrics.json"
+    )
 
     response = _client().get("/api/portfolio/cockpit")
 
@@ -23,23 +26,37 @@ def test_cockpit_returns_empty_state_when_never_synced(mock_read_context, tmp_pa
     assert body["staleness"]["age_seconds"] is None
 
 
-def test_cockpit_reports_both_bases_distinctly(mock_read_context, tmp_path, monkeypatch):
+def test_cockpit_reports_both_bases_distinctly(
+    mock_read_context, tmp_path, monkeypatch
+):
     cache_file = tmp_path / "metrics.json"
     monkeypatch.setattr("api.routes.portfolio.cache_path_for", lambda cm: cache_file)
 
     from api.cache import MetricsCache
-    MetricsCache(cache_file).write({
-        "total_value_usd": 57.78,
-        "total_invested_capital": 76.41,
-        "holdings_df": pd.DataFrame([{
-            "symbol": "BTC", "total_quantity": 0.001, "value_usd": 57.78,
-            "average_cost_basis": 100.0, "cost_basis_total": 199.75,
-        }]),
-    })
 
-    mock_read_context.db_manager.get_holdings.return_value = pd.DataFrame([
-        {"symbol": "BTC", "quantity": 1.0, "average_cost_basis": 199.75},
-    ])
+    MetricsCache(cache_file).write(
+        {
+            "total_value_usd": 57.78,
+            "total_invested_capital": 76.41,
+            "holdings_df": pd.DataFrame(
+                [
+                    {
+                        "symbol": "BTC",
+                        "total_quantity": 0.001,
+                        "value_usd": 57.78,
+                        "average_cost_basis": 100.0,
+                        "cost_basis_total": 199.75,
+                    }
+                ]
+            ),
+        }
+    )
+
+    mock_read_context.db_manager.get_holdings.return_value = pd.DataFrame(
+        [
+            {"symbol": "BTC", "quantity": 1.0, "average_cost_basis": 199.75},
+        ]
+    )
 
     body = _client().get("/api/portfolio/cockpit").json()
 
@@ -50,20 +67,54 @@ def test_cockpit_reports_both_bases_distinctly(mock_read_context, tmp_path, monk
     assert body["net_invested"]["pl_usd"] != body["fifo"]["pl_usd"]
 
 
-def test_cockpit_pl_math_matches_the_real_portfolio(mock_read_context, tmp_path, monkeypatch):
+def test_cockpit_uses_cached_cost_basis_when_present(
+    mock_read_context, tmp_path, monkeypatch
+):
+    cache_file = tmp_path / "metrics.json"
+    monkeypatch.setattr("api.routes.portfolio.cache_path_for", lambda cm: cache_file)
+
+    from api.cache import MetricsCache
+
+    MetricsCache(cache_file).write(
+        {
+            "total_value_usd": 57.78,
+            "total_invested_capital": 76.41,
+            "total_cost_basis_usd": 12.34,
+            "holdings_df": [],
+        }
+    )
+    mock_read_context.db_manager.get_holdings.return_value = pd.DataFrame(
+        [
+            {"symbol": "USDT", "quantity": 999.0, "average_cost_basis": 1.0},
+        ]
+    )
+
+    body = _client().get("/api/portfolio/cockpit").json()
+
+    assert body["fifo"]["basis_usd"] == 12.34
+
+
+def test_cockpit_pl_math_matches_the_real_portfolio(
+    mock_read_context, tmp_path, monkeypatch
+):
     """Golden values from spec section 8.1."""
     cache_file = tmp_path / "metrics.json"
     monkeypatch.setattr("api.routes.portfolio.cache_path_for", lambda cm: cache_file)
 
     from api.cache import MetricsCache
-    MetricsCache(cache_file).write({
-        "total_value_usd": 57.78,
-        "total_invested_capital": 76.41,
-        "holdings_df": pd.DataFrame(),
-    })
-    mock_read_context.db_manager.get_holdings.return_value = pd.DataFrame([
-        {"symbol": "BTC", "quantity": 1.0, "average_cost_basis": 199.75},
-    ])
+
+    MetricsCache(cache_file).write(
+        {
+            "total_value_usd": 57.78,
+            "total_invested_capital": 76.41,
+            "holdings_df": pd.DataFrame(),
+        }
+    )
+    mock_read_context.db_manager.get_holdings.return_value = pd.DataFrame(
+        [
+            {"symbol": "BTC", "quantity": 1.0, "average_cost_basis": 199.75},
+        ]
+    )
 
     body = _client().get("/api/portfolio/cockpit").json()
 
@@ -73,12 +124,17 @@ def test_cockpit_pl_math_matches_the_real_portfolio(mock_read_context, tmp_path,
     assert round(body["fifo"]["pl_percent"], 2) == -71.07
 
 
-def test_cockpit_marks_data_stale_past_threshold(mock_read_context, tmp_path, monkeypatch):
+def test_cockpit_marks_data_stale_past_threshold(
+    mock_read_context, tmp_path, monkeypatch
+):
     cache_file = tmp_path / "metrics.json"
     monkeypatch.setattr("api.routes.portfolio.cache_path_for", lambda cm: cache_file)
 
     from api.cache import MetricsCache
-    MetricsCache(cache_file).write({"total_value_usd": 1.0, "holdings_df": pd.DataFrame()})
+
+    MetricsCache(cache_file).write(
+        {"total_value_usd": 1.0, "holdings_df": pd.DataFrame()}
+    )
     stale = __import__("json").loads(cache_file.read_text())
     stale["_cached_at"] = time.time() - 7200
     cache_file.write_text(__import__("json").dumps(stale))
@@ -89,14 +145,16 @@ def test_cockpit_marks_data_stale_past_threshold(mock_read_context, tmp_path, mo
     assert body["staleness"]["is_stale"] is True
 
 
-def test_cockpit_never_constructs_the_networked_tracker(mock_read_context, tmp_path,
-                                                        monkeypatch):
+def test_cockpit_never_constructs_the_networked_tracker(
+    mock_read_context, tmp_path, monkeypatch
+):
     """CryptoPortfolioTracker's constructor pings Binance. A read that reaches
     for it would block on the network and 500 while offline."""
     from unittest.mock import patch
 
-    monkeypatch.setattr("api.routes.portfolio.cache_path_for",
-                        lambda cm: tmp_path / "metrics.json")
+    monkeypatch.setattr(
+        "api.routes.portfolio.cache_path_for", lambda cm: tmp_path / "metrics.json"
+    )
 
     with patch("api.deps.CryptoPortfolioTracker") as tracker_ctor:
         response = _client().get("/api/portfolio/cockpit")
@@ -107,11 +165,14 @@ def test_cockpit_never_constructs_the_networked_tracker(mock_read_context, tmp_p
 
 def _write_holdings(cache_file, rows):
     from api.cache import MetricsCache
-    MetricsCache(cache_file).write({
-        "total_value_usd": 57.78,
-        "total_invested_capital": 76.41,
-        "holdings_df": pd.DataFrame(rows),
-    })
+
+    MetricsCache(cache_file).write(
+        {
+            "total_value_usd": 57.78,
+            "total_invested_capital": 76.41,
+            "holdings_df": pd.DataFrame(rows),
+        }
+    )
 
 
 def test_cockpit_reports_a_failed_price_lookup_as_unknown_not_zero(
@@ -123,11 +184,19 @@ def test_cockpit_reports_a_failed_price_lookup_as_unknown_not_zero(
     the UI collapses it into dust -- the position vanishes."""
     cache_file = tmp_path / "metrics.json"
     monkeypatch.setattr("api.routes.portfolio.cache_path_for", lambda cm: cache_file)
-    _write_holdings(cache_file, [
-        {"symbol": "BTC", "total_quantity": 0.0007386, "current_price": 0.0,
-         "value_usd": 0.0, "unrealized_pl_usd": -72.37,
-         "unrealized_pl_percent": -100.0},
-    ])
+    _write_holdings(
+        cache_file,
+        [
+            {
+                "symbol": "BTC",
+                "total_quantity": 0.0007386,
+                "current_price": 0.0,
+                "value_usd": 0.0,
+                "unrealized_pl_usd": -72.37,
+                "unrealized_pl_percent": -100.0,
+            },
+        ],
+    )
     mock_read_context.db_manager.get_holdings.return_value = pd.DataFrame()
 
     body = _client().get("/api/portfolio/cockpit").json()
@@ -149,23 +218,40 @@ def test_cockpit_treats_a_null_price_the_same_as_zero(
     whenever the core's price column is float-typed."""
     cache_file = tmp_path / "metrics.json"
     monkeypatch.setattr("api.routes.portfolio.cache_path_for", lambda cm: cache_file)
-    _write_holdings(cache_file, [
-        {"symbol": "BTC", "total_quantity": 0.5, "current_price": None,
-         "value_usd": None},
-    ])
+    _write_holdings(
+        cache_file,
+        [
+            {
+                "symbol": "BTC",
+                "total_quantity": 0.5,
+                "current_price": None,
+                "value_usd": None,
+            },
+        ],
+    )
     mock_read_context.db_manager.get_holdings.return_value = pd.DataFrame()
 
     body = _client().get("/api/portfolio/cockpit").json()
     assert body["holdings"][0]["price_unavailable"] is True
 
 
-def test_cockpit_does_not_flag_a_priced_holding(mock_read_context, tmp_path, monkeypatch):
+def test_cockpit_does_not_flag_a_priced_holding(
+    mock_read_context, tmp_path, monkeypatch
+):
     cache_file = tmp_path / "metrics.json"
     monkeypatch.setattr("api.routes.portfolio.cache_path_for", lambda cm: cache_file)
-    _write_holdings(cache_file, [
-        {"symbol": "BTC", "total_quantity": 0.0007386, "current_price": 76589.0,
-         "value_usd": 56.57, "unrealized_pl_usd": -15.81},
-    ])
+    _write_holdings(
+        cache_file,
+        [
+            {
+                "symbol": "BTC",
+                "total_quantity": 0.0007386,
+                "current_price": 76589.0,
+                "value_usd": 56.57,
+                "unrealized_pl_usd": -15.81,
+            },
+        ],
+    )
     mock_read_context.db_manager.get_holdings.return_value = pd.DataFrame()
 
     body = _client().get("/api/portfolio/cockpit").json()
@@ -175,14 +261,24 @@ def test_cockpit_does_not_flag_a_priced_holding(mock_read_context, tmp_path, mon
     assert body["unpriced_count"] == 0
 
 
-def test_cockpit_does_not_flag_an_empty_position(mock_read_context, tmp_path, monkeypatch):
+def test_cockpit_does_not_flag_an_empty_position(
+    mock_read_context, tmp_path, monkeypatch
+):
     """A zero-quantity holding has no price to fetch; flagging it would produce
     a 'price unavailable' warning for something that is not held at all."""
     cache_file = tmp_path / "metrics.json"
     monkeypatch.setattr("api.routes.portfolio.cache_path_for", lambda cm: cache_file)
-    _write_holdings(cache_file, [
-        {"symbol": "DUST", "total_quantity": 0.0, "current_price": 0.0, "value_usd": 0.0},
-    ])
+    _write_holdings(
+        cache_file,
+        [
+            {
+                "symbol": "DUST",
+                "total_quantity": 0.0,
+                "current_price": 0.0,
+                "value_usd": 0.0,
+            },
+        ],
+    )
     mock_read_context.db_manager.get_holdings.return_value = pd.DataFrame()
 
     body = _client().get("/api/portfolio/cockpit").json()
@@ -201,11 +297,14 @@ def test_cockpit_reports_undefined_percentage_when_basis_is_zero(
     monkeypatch.setattr("api.routes.portfolio.cache_path_for", lambda cm: cache_file)
 
     from api.cache import MetricsCache
-    MetricsCache(cache_file).write({
-        "total_value_usd": 57.78,
-        "total_invested_capital": 0.0,
-        "holdings_df": pd.DataFrame(),
-    })
+
+    MetricsCache(cache_file).write(
+        {
+            "total_value_usd": 57.78,
+            "total_invested_capital": 0.0,
+            "holdings_df": pd.DataFrame(),
+        }
+    )
     mock_read_context.db_manager.get_holdings.return_value = pd.DataFrame()
 
     body = _client().get("/api/portfolio/cockpit").json()
@@ -228,12 +327,23 @@ def test_cockpit_hides_non_tracked_holdings_in_testnet(
     reports them, instead of pricing failures looping through re-sync."""
     cache_file = tmp_path / "metrics.json"
     monkeypatch.setattr("api.routes.portfolio.cache_path_for", lambda cm: cache_file)
-    _write_holdings(cache_file, [
-        {"symbol": "BTC", "total_quantity": 1.0, "current_price": 50000.0,
-         "value_usd": 50000.0},
-        {"symbol": "THISISATESTCOIN", "total_quantity": 5.0,
-         "current_price": 0.0, "value_usd": 0.0},
-    ])
+    _write_holdings(
+        cache_file,
+        [
+            {
+                "symbol": "BTC",
+                "total_quantity": 1.0,
+                "current_price": 50000.0,
+                "value_usd": 50000.0,
+            },
+            {
+                "symbol": "THISISATESTCOIN",
+                "total_quantity": 5.0,
+                "current_price": 0.0,
+                "value_usd": 0.0,
+            },
+        ],
+    )
     mock_read_context.db_manager.get_holdings.return_value = pd.DataFrame()
     _testnet_config(mock_read_context, ["BTC"])
 
@@ -254,12 +364,23 @@ def test_cockpit_explicit_list_filters_live_too(
     environments. Only the *default* differs (core on testnet)."""
     cache_file = tmp_path / "metrics.json"
     monkeypatch.setattr("api.routes.portfolio.cache_path_for", lambda cm: cache_file)
-    _write_holdings(cache_file, [
-        {"symbol": "BTC", "total_quantity": 1.0, "current_price": 50000.0,
-         "value_usd": 50000.0},
-        {"symbol": "DOGE", "total_quantity": 2.0, "current_price": 0.2,
-         "value_usd": 0.4},
-    ])
+    _write_holdings(
+        cache_file,
+        [
+            {
+                "symbol": "BTC",
+                "total_quantity": 1.0,
+                "current_price": 50000.0,
+                "value_usd": 50000.0,
+            },
+            {
+                "symbol": "DOGE",
+                "total_quantity": 2.0,
+                "current_price": 0.2,
+                "value_usd": 0.4,
+            },
+        ],
+    )
     mock_read_context.db_manager.get_holdings.return_value = pd.DataFrame()
     mock_read_context.config_manager.is_testnet_mode = False
     mock_read_context.config_manager.config = {
@@ -278,12 +399,23 @@ def test_cockpit_empty_list_falls_back_to_core_on_testnet(
 ):
     cache_file = tmp_path / "metrics.json"
     monkeypatch.setattr("api.routes.portfolio.cache_path_for", lambda cm: cache_file)
-    _write_holdings(cache_file, [
-        {"symbol": "BTC", "total_quantity": 1.0, "current_price": 50000.0,
-         "value_usd": 50000.0},
-        {"symbol": "QUICK", "total_quantity": 9.0, "current_price": 100.0,
-         "value_usd": 900.0},
-    ])
+    _write_holdings(
+        cache_file,
+        [
+            {
+                "symbol": "BTC",
+                "total_quantity": 1.0,
+                "current_price": 50000.0,
+                "value_usd": 50000.0,
+            },
+            {
+                "symbol": "QUICK",
+                "total_quantity": 9.0,
+                "current_price": 100.0,
+                "value_usd": 900.0,
+            },
+        ],
+    )
     mock_read_context.db_manager.get_holdings.return_value = pd.DataFrame()
     mock_read_context.config_manager.is_testnet_mode = True
     mock_read_context.config_manager.config = {
@@ -304,12 +436,23 @@ def test_cockpit_live_default_shows_everything(
     """Live must never hide real money by default: no list means no filter."""
     cache_file = tmp_path / "metrics.json"
     monkeypatch.setattr("api.routes.portfolio.cache_path_for", lambda cm: cache_file)
-    _write_holdings(cache_file, [
-        {"symbol": "BTC", "total_quantity": 1.0, "current_price": 50000.0,
-         "value_usd": 50000.0},
-        {"symbol": "DOGE", "total_quantity": 2.0, "current_price": 0.2,
-         "value_usd": 0.4},
-    ])
+    _write_holdings(
+        cache_file,
+        [
+            {
+                "symbol": "BTC",
+                "total_quantity": 1.0,
+                "current_price": 50000.0,
+                "value_usd": 50000.0,
+            },
+            {
+                "symbol": "DOGE",
+                "total_quantity": 2.0,
+                "current_price": 0.2,
+                "value_usd": 0.4,
+            },
+        ],
+    )
     mock_read_context.db_manager.get_holdings.return_value = pd.DataFrame()
     mock_read_context.config_manager.is_testnet_mode = False
     mock_read_context.config_manager.config = {
@@ -329,12 +472,23 @@ def test_cockpit_without_track_list_shows_everything_in_testnet(
 ):
     cache_file = tmp_path / "metrics.json"
     monkeypatch.setattr("api.routes.portfolio.cache_path_for", lambda cm: cache_file)
-    _write_holdings(cache_file, [
-        {"symbol": "BTC", "total_quantity": 1.0, "current_price": 50000.0,
-         "value_usd": 50000.0},
-        {"symbol": "DOGE", "total_quantity": 2.0, "current_price": 0.2,
-         "value_usd": 0.4},
-    ])
+    _write_holdings(
+        cache_file,
+        [
+            {
+                "symbol": "BTC",
+                "total_quantity": 1.0,
+                "current_price": 50000.0,
+                "value_usd": 50000.0,
+            },
+            {
+                "symbol": "DOGE",
+                "total_quantity": 2.0,
+                "current_price": 0.2,
+                "value_usd": 0.4,
+            },
+        ],
+    )
     mock_read_context.db_manager.get_holdings.return_value = pd.DataFrame()
     mock_read_context.config_manager.is_testnet_mode = True
     mock_read_context.config_manager.config = {"portfolio": {"testnet_mode": True}}

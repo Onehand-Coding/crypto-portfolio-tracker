@@ -589,13 +589,16 @@ def render_home_page(dashboard):
                 st.markdown("---")
                 col1, col2 = st.columns(2)
                 with col1:
-                    with open(file_path, "rb") as f:
-                        st.download_button(
-                            "Download File",
-                            f,
-                            file_name=selected_file,
-                            use_container_width=True,
-                        )
+                    try:
+                        with open(file_path, "rb") as f:
+                            st.download_button(
+                                "Download File",
+                                f,
+                                file_name=selected_file,
+                                use_container_width=True,
+                            )
+                    except Exception as e:
+                        st.error(f"Failed to read file: {e}")
                 with col2:
                     if st.button(
                         "Delete File",
@@ -638,13 +641,16 @@ def render_home_page(dashboard):
                 st.markdown("---")
                 col1, col2 = st.columns(2)
                 with col1:
-                    with open(chart_path, "rb") as f:
-                        st.download_button(
-                            "Download Chart",
-                            f,
-                            file_name=selected_chart,
-                            use_container_width=True,
-                        )
+                    try:
+                        with open(chart_path, "rb") as f:
+                            st.download_button(
+                                "Download Chart",
+                                f,
+                                file_name=selected_chart,
+                                use_container_width=True,
+                            )
+                    except Exception as e:
+                        st.error(f"Failed to read chart: {e}")
                 with col2:
                     if st.button(
                         "Delete Chart",

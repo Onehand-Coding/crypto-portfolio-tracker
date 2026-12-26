@@ -267,8 +267,14 @@ Streamlit outright (rejected - irreversible, and it remains a useful fallback).
 - **Net invested capital = P2P buys − withdrawals − P2P sells.** A P2P sell is a
   cash-out to fiat and must be subtracted. Omitting it made the tracker report a
   ~99% loss on a portfolio that had simply been partly cashed out.
-- **FIFO cost basis is per-asset**; the portfolio-wide figure is the sum of
-  `quantity × average_cost` across symbols (`api/accounting.py`).
+- **FIFO cost basis is per-asset; aggregate basis uses live quantities.** Each
+  symbol's average cost lives in the holdings table, but `holdings.quantity` is
+  a FIFO placeholder, not the wallet balance. Total cost basis must sum
+  `total_quantity × average_cost_basis` from the live holdings rows
+  (`cost_basis_total`). USDT's placeholder differs from the actual wallet
+  balance by about $0.83, so summing the table quantity overstates the total
+  (and understates unrealized P/L) by that amount. The React cockpit reads the
+  cached `total_cost_basis_usd`; the DB sum is only a legacy-cache fallback.
 - **The holdings table is a derived FIFO view, not an independent ledger.** A
 successful Binance sync refreshes it after transaction ingestion. Matched
 transaction history supersedes an imported holdings row; an unmatched

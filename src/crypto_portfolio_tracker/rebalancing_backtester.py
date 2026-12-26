@@ -106,11 +106,13 @@ class RebalancingBacktester:
         symbols_str = ",".join(sorted(symbols))
         request_str = f"{symbols_str}_{period}"
         request_hash = hashlib.sha256(request_str.encode()).hexdigest()
-        cache_file = cache_dir / f"{request_hash}.pkl"
+        cache_file = cache_dir / f"{request_hash}.csv"
 
         if cache_file.exists():
             self.logger.info(f"Loading historical data from cache: {cache_file}")
-            self.data = cast(pd.DataFrame, pd.read_pickle(cache_file))
+            self.data = cast(
+                pd.DataFrame, pd.read_csv(cache_file, index_col=0, parse_dates=True)
+            )
             if self.data.empty:
                 self.logger.error("Cached data is empty. Refetching...")
             else:
@@ -141,7 +143,7 @@ class RebalancingBacktester:
             self.data.ffill(inplace=True)
             self.data.bfill(inplace=True)
 
-            self.data.to_pickle(cache_file)
+            self.data.to_csv(cache_file)
             self.logger.info(f"Saved new historical data to cache: {cache_file}")
 
         except Exception as e:

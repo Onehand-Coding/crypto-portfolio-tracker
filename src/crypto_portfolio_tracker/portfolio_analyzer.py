@@ -534,15 +534,20 @@ class PortfolioAnalyzer:
             else 0.0
         )
 
-        # Calculate wallet-agnostic total cost basis (all holdings regardless of wallet)
-        all_holdings_cost_basis = self.db_manager.get_holdings()
-        if not all_holdings_cost_basis.empty:
-            total_cost_basis = (
-                all_holdings_cost_basis["quantity"]
-                * all_holdings_cost_basis["average_cost_basis"]
-            ).sum()
-        else:
-            total_cost_basis = 0.0
+        # Sum the live-quantity cost basis already computed per holding. The
+        # holdings table's quantity is a FIFO placeholder (USDT differs
+        # materially from the wallet balance), so using it here would disagree
+        # with the per-row cost basis and P/L figures.
+        total_cost_basis = (
+            float(cast(pd.Series, holdings_df["cost_basis_total"]).sum())
+            if not holdings_df.empty
+            else 0.0
+        )
+        crypto_cost_basis = (
+            float(cast(pd.Series, crypto_holdings_df["cost_basis_total"]).sum())
+            if not crypto_holdings_df.empty
+            else 0.0
+        )
 
         # Calculate traditional unrealized P/L against total portfolio value
         total_pl_usd = total_portfolio_value - total_cost_basis
@@ -551,10 +556,10 @@ class PortfolioAnalyzer:
         )
 
         # Calculate crypto-only unrealized P/L (excluding stablecoins) for more intuitive performance metric
-        crypto_only_pl_usd = crypto_only_value - total_cost_basis
+        crypto_only_pl_usd = crypto_only_value - crypto_cost_basis
         crypto_only_pl_percent = (
-            (crypto_only_pl_usd / total_cost_basis * 100)
-            if total_cost_basis > 0
+            (crypto_only_pl_usd / crypto_cost_basis * 100)
+            if crypto_cost_basis > 0
             else 0.0
         )
         total_invested = self.calculate_total_invested_capital()
