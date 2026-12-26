@@ -379,9 +379,15 @@ def calculate_fifo_cost_basis(transactions_df: pd.DataFrame):
                     sell_qty = 0
 
             if sell_qty > 0:
-                logger.warning(
-                    f"{tx_type} of {sell_qty} {row.get('symbol', 'N/A')} more than available from history. Cost basis may be affected."
+                logger.info(
+                    f"{tx_type} of {sell_qty} {row.get('symbol', 'N/A')} exceeded known FIFO lots; "
+                    "treating the excess as zero-basis rewards or missing history."
                 )
+                # Do not carry a negative quantity into later average-cost
+                # denominators. The excess sold quantity is untracked reward
+                # income (or absent history), not a negative holding.
+                current_quantity = 0.0
+                total_cost_basis = 0.0
 
         else:
             # Log unhandled transaction types for debugging

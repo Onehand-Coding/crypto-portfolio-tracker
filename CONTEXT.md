@@ -323,7 +323,10 @@ the deprecated Simple Earn rewards endpoint is deliberately non-blocking.
   at its 10s default. `BinanceFetcher._resync_time()` and `DataSynchronizer`
   now set the real attributes.
 - The Simple Earn *rewards* endpoint is deprecated. With auto-earn, rewards
-  compound rather than appearing as separate transactions.
+  compound rather than appearing as separate transactions. A later sale can
+  therefore exceed the known FIFO lots; `calculate_fifo_cost_basis` treats the
+  excess as zero-basis reward quantity and resets the remaining lot quantity to
+  zero instead of carrying a negative denominator into later buys.
 - Connection pool defaults are too small; the client raises them and adds
   configurable inter-request delays plus a concurrency semaphore.
 
