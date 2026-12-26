@@ -7,9 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-
-def test_cli_menu_handles_ctrl_c_at_prompt():
-    script = """
+PRELUDE = """
 import builtins
 import os
 import signal
@@ -39,9 +37,11 @@ def send_sigint():
 builtins.input = fake_input
 cli.amain = fake_amain
 threading.Thread(target=send_sigint, daemon=True).start()
-cli.main()
-print("CLEAN_EXIT", flush=True)
 """
+
+
+def _run_cli_script(body: str):
+    script = PRELUDE + body + '\nprint("CLEAN_EXIT", flush=True)\n'
     env = os.environ.copy()
     env["PYTHONPATH"] = str(ROOT)
     result = subprocess.run(
@@ -52,8 +52,23 @@ print("CLEAN_EXIT", flush=True)
         text=True,
         timeout=15,
     )
-
     assert result.returncode == 0
     assert "Exiting due to user interruption." in result.stdout
     assert "CLEAN_EXIT" in result.stdout
     assert "Exception ignored" not in result.stdout + result.stderr
+
+
+def test_cli_main_handles_ctrl_c_at_prompt():
+    _run_cli_script("cli.main()")
+
+
+def test_cpt_launcher_handles_ctrl_c_at_prompt():
+    _run_cli_script(
+        """
+import sys
+from crypto_portfolio_tracker import launcher
+
+sys.argv = ["cpt", "cli"]
+launcher.main()
+"""
+    )

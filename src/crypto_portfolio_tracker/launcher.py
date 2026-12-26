@@ -8,8 +8,8 @@ Usage:
     cpt              - Same as 'cpt cli'
 """
 
-import sys
 import argparse
+import sys
 
 
 def main():
@@ -21,33 +21,35 @@ def main():
         nargs="?",
         choices=["cli", "web"],
         default="cli",
-        help="Run mode: 'cli' for terminal interface, 'web' for browser UI (default: cli)"
+        help="Run mode: 'cli' for terminal interface, 'web' for browser UI (default: cli)",
     )
     parser.add_argument(
-        "-v", "--verbose",
+        "-v",
+        "--verbose",
         action="store_const",
         const="DEBUG",
         dest="loglevel",
-        help="Enable verbose DEBUG logging"
+        help="Enable verbose DEBUG logging",
     )
     parser.add_argument(
-        "-q", "--quiet",
+        "-q",
+        "--quiet",
         action="store_const",
         const="WARNING",
         dest="loglevel",
-        help="Enable quiet logging (warnings only)"
+        help="Enable quiet logging (warnings only)",
     )
-    
+
     args = parser.parse_args()
-    
+
     # Build the command to run
     if args.mode == "web":
         from crypto_portfolio_tracker.dashboard_launcher import main as web_main
+
         web_main()
     else:
-        # CLI mode - import and run the main function with args
-        from crypto_portfolio_tracker.__main__ import amain
-        import asyncio
+        # CLI mode - the CLI entry point owns signal handling and error reporting.
+        from crypto_portfolio_tracker.__main__ import main as cli_main
 
         # Set sys.argv for the CLI to pick up the log level args
         if args.loglevel:
@@ -58,13 +60,7 @@ def main():
         else:
             sys.argv = [sys.argv[0]]
 
-        try:
-            asyncio.run(amain())
-        except KeyboardInterrupt:
-            print("\n👋 Exiting due to user interruption.")
-        except Exception as e:
-            print(f"\n❌ Fatal error: {e}")
-            sys.exit(1)
+        cli_main()
 
 
 if __name__ == "__main__":
